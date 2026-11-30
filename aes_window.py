@@ -11,7 +11,6 @@ a background thread and report progress through a queue that the GUI polls with
 from __future__ import annotations
 
 import queue
-import sys
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -33,14 +32,11 @@ from aes_cipher import (
     validate_key,
 )
 from file_encryption import NotEncryptedFileError, decrypt_file, encrypt_file
+from gui_common import ERR_COLOR, INFO_COLOR, MONO, OK_COLOR
 
 WRONG_KEY_HINT = ("Most likely the key differs from the one used to encrypt (check the key fingerprint), "
                   "or the data was modified.")
 
-MONO = "Consolas" if sys.platform == "win32" else "Menlo" if sys.platform == "darwin" else "DejaVu Sans Mono"
-OK_COLOR = ("#1b7f3b", "#4cd07d")
-ERR_COLOR = ("#b3261e", "#ff6b6b")
-INFO_COLOR = ("gray30", "gray70")
 ENC_EXT = ".scs"
 
 

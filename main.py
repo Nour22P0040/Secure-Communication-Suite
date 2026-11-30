@@ -3,8 +3,8 @@
 Run with:  python main.py
 
 The window has a sidebar and a content area. Each module is one CTkFrame added
-to ``PAGES``. Later modules (key management, authentication, chat, security
-info) are added here the same way as the AES page.
+to ``PAGES``. Phase 2 has the three cryptographic modules (AES, RSA, SHA-256);
+later modules (key management, authentication, chat) are added the same way.
 """
 
 from __future__ import annotations
@@ -12,12 +12,16 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from aes_window import AESFrame
+from hashing_window import HashFrame
+from rsa_window import RSAFrame
 
 APP_TITLE = "Secure Communication Suite"
 
 # (sidebar label, frame class)
 PAGES = [
     ("AES-256-GCM", AESFrame),
+    ("RSA-OAEP", RSAFrame),
+    ("SHA-256", HashFrame),
 ]
 
 
