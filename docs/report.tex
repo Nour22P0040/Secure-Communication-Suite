@@ -1,0 +1,1277 @@
+\documentclass[12pt,a4paper]{article}
+
+% ------------------------------------------------------------
+% Packages
+% ------------------------------------------------------------
+\usepackage[margin=2.5cm,headheight=1.6cm,top=3.5cm,headsep=0.8cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{eso-pic}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.25}
+
+% ------------------------------------------------------------
+% Logo (put your logo file next to this .tex file as logo.png)
+% If the file is missing, a placeholder box is shown instead.
+% ------------------------------------------------------------
+\newcommand{\logofile}{logo.png}
+\newcommand{\logo}[1]{%
+  \IfFileExists{\logofile}{\includegraphics[height=#1]{\logofile}}%
+  {\fbox{\parbox[c][#1][c]{#1}{\centering\footnotesize LOGO}}}}
+
+% ------------------------------------------------------------
+% Header / footer (logo on the left of the header)
+% ------------------------------------------------------------
+\setlength{\headheight}{1.6cm}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\logo{1.1cm}}
+\rhead{\small CSE461: Cryptography and Security\\ Secure Communication Suite}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{1pt}
+
+% ------------------------------------------------------------
+% Medium-thick border around every page, and medium table rules
+% ------------------------------------------------------------
+\AddToShipoutPictureBG{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \draw[line width=1.5pt]
+      ($(current page.north west)+(1.3cm,-0.8cm)$) rectangle
+      ($(current page.south east)+(-1.3cm,1.3cm)$);
+  \end{tikzpicture}}
+\setlength{\heavyrulewidth}{1.2pt}
+\setlength{\lightrulewidth}{0.6pt}
+\setlength{\cmidrulewidth}{0.6pt}
+
+% ------------------------------------------------------------
+% Code listing style
+% ------------------------------------------------------------
+\lstdefinestyle{py}{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  stringstyle=\color{red!60!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  frame=single,
+  breaklines=true,
+  showstringspaces=false,
+  columns=fullflexible
+}
+\lstset{style=py}
+
+% ------------------------------------------------------------
+% Handy macros
+% ------------------------------------------------------------
+\newcommand{\suite}{Secure Communication Suite}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}   % placeholder marker
+
+% TikZ styles used in the figures
+\tikzset{
+  mod/.style={draw,rounded corners=3pt,thick,align=center,minimum height=1.0cm,
+              minimum width=3.0cm,fill=blue!8,font=\small},
+  core/.style={draw,rounded corners=3pt,thick,align=center,minimum height=1.0cm,
+              minimum width=3.0cm,fill=green!10,font=\small},
+  ext/.style={draw,thick,align=center,minimum height=1.0cm,fill=gray!15,font=\small},
+  arr/.style={-{Stealth[length=2.5mm]},thick}
+}
+
+\begin{document}
+
+% ============================================================
+% TITLE PAGE
+% ============================================================
+\begin{titlepage}
+  \centering
+  {\Large \textbf{Ain Shams University}}\\[2pt]
+  {\large Faculty of Engineering}\\[2pt]
+  {\large Computer and Systems Engineering Department}\\[2pt]
+  {\large CHEP -- Fall 2026}\\[1.0cm]
+
+  \logo{5cm}\\[0.8cm]
+
+
+  \rule{0.9\textwidth}{1.2pt}\\[0.4cm]
+  {\Large \textbf{CSE461: Cryptography and Security}}\\[0.4cm]
+  {\huge \textbf{Secure Communication Suite:}}\\[4pt]
+
+  \rule{0.9\textwidth}{1.2pt}\\[0.6cm]
+
+  {\Large Project Report -- Phases 1 to 4}\\[4pt]
+  {\large Design, Cryptographic Modules, Key Management, Authentication, Integration and Testing}\\[1.0cm]
+
+  \begin{tabular}{@{}p{7cm}p{4cm}@{}}
+    \toprule
+    \textbf{Team Member} & \textbf{Student ID} \\
+    \midrule
+    Nour Ahmed Rehab & 22P0040 \\
+    Youssef Mustafa & 22P0047 \\
+    Abdulrahman Mustafa & ID \\
+    Mohammed khallaf & ID \\
+    Seif Elhussiney & ID \\
+    Member 4 name & ID \\
+
+    \bottomrule
+  \end{tabular}
+
+  \vfill
+  {\large Supervised by: Prof.\ Ayman Bahaa Eldin and Dr.\ Islam Tharwat}\\[6pt]
+
+\end{titlepage}
+
+% ============================================================
+% ABSTRACT, TOC
+% ============================================================
+\pagenumbering{roman}
+\begin{abstract}
+This report documents the \suite{}, a Python application that combines symmetric encryption, public key cryptography, hashing, key management and authentication in order to protect data in transit and at rest for internet services. Phase~1 (design and planning) presents the problem statement, a literature survey of the cryptographic primitives and protocols considered, the research and development methodology, the project plan, the Software Requirements Specification (SRS), and the design documents (architecture, module design, data formats, protocol and threat model). Phase~2 documents the three cryptographic modules: AES-256-GCM authenticated encryption of messages and files, RSA-OAEP key transport with password-protected private keys, and SHA-256 hashing. Phase~3 documents the authentication module (Argon2id password hashing, per-user RSA key pairs whose private keys are encrypted under a password-derived key, and session management) and the key management system (AES-256 session keys distributed with RSA-OAEP, stored only in wrapped form in an SQLite database, with expiry, rotation, revocation and access control). Phase~4 integrates everything into a client/server secure messaging suite with end-to-end encryption and reports 215 passing tests. Each phase closes with the answers to the questions set for it.
+\end{abstract}
+
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+% ============================================================
+% 1. INTRODUCTION
+% ============================================================
+\section{Introduction}
+
+\subsection{Background}
+Almost every internet service, from messaging and file sharing to web applications, relies on cryptography to provide confidentiality, integrity, authentication and non-repudiation. These goals are achieved by combining several building blocks rather than a single algorithm: block ciphers encrypt bulk data efficiently, public key cryptosystems solve the key distribution problem, hash functions detect tampering, and authentication mechanisms bind actions to identities. Misusing any of these (for example reusing a nonce, storing unsalted password hashes or keeping keys in plain text) can defeat the security of the whole system. This project builds a compact, well-structured suite that combines these blocks correctly and makes the design decisions explicit.
+
+\subsection{Problem Statement}
+Users need a simple way to exchange messages and protect data stored on disk without trusting the network or the storage medium. The suite must allow a user to (i) encrypt messages with a block cipher, (ii) share symmetric keys securely with a partner using a public key cryptosystem, (iii) verify the integrity of received data using hashing, (iv) manage cryptographic keys securely, (v) authenticate to the system, and (vi) apply all of these to secure an internet service.
+
+\subsection{Objectives}
+\begin{enumerate}
+  \item Design a modular architecture with one module per cryptographic function and clear interfaces between modules.
+  \item Select and justify the cryptographic algorithms, key sizes and modes of operation for each module.
+  \item Specify functional and non-functional requirements that are traceable to the user stories in the project specification.
+  \item Produce a project plan with phases, tasks, responsibilities, risks and a schedule that meets the submission deadline of Friday, December 18, 2026.
+  \item Define a threat model and a secure-channel protocol so that the internet services module can be implemented and tested against explicit security goals.
+\end{enumerate}
+
+\subsection{Scope}
+\textbf{In scope:} the six modules of the specification (block cipher, public key cryptosystem, hashing, key management, authentication, internet services security), a command-line interface and a client/server demonstration over TCP sockets, test cases and documentation.
+
+\textbf{Out of scope:} implementing a full TLS stack, X.509 certificate authorities beyond a simple self-managed trust store, hardware security modules, and defence against side-channel attacks on the host machine.
+
+\subsection{Report Organisation}
+Section~2 surveys the relevant literature. Section~3 describes the methodology. Section~4 contains the Phase~1 deliverables: project plan, SRS and design documents, followed by the answers to the Phase~1 questions. Section~5 documents the Phase~2 cryptographic modules and Section~6 the Phase~3 key management and authentication modules, and Section~7 the Phase~4 integration and testing, each with the answers to its questions. References close the report.
+
+% ============================================================
+% 2. LITERATURE SURVEY
+% ============================================================
+\section{Literature Survey}
+
+This section reviews the techniques considered for each module and summarises why the chosen option fits the project.
+
+\subsection{Symmetric Encryption and Block Ciphers}
+DES uses a 56-bit key and a 64-bit block, and exhaustive key search against it is practical today, so it is considered obsolete. AES, standardised in FIPS~197, uses a 128-bit block with 128-, 192- or 256-bit keys and is the de~facto standard for symmetric encryption \cite{fips197}. A block cipher alone only defines how to encrypt one block; a mode of operation determines how longer messages are handled. ECB leaks patterns and must not be used. CBC and CTR provide confidentiality only and need a separate integrity check. Authenticated encryption with associated data (AEAD) modes such as GCM \cite{sp80038d} and EAX provide confidentiality and integrity in one pass. The main practical requirement of GCM and EAX is that a nonce must never repeat under the same key.
+
+\subsection{Public Key Cryptosystems}
+RSA \cite{rsa78} relies on the difficulty of factoring the product of two large primes and is specified for encryption (RSAES-OAEP) and signatures (RSASSA-PSS) in PKCS\#1 \cite{rfc8017}. Textbook RSA (no padding) is insecure and malleable, so padded schemes are required. Elliptic curve cryptography offers equivalent security with much smaller keys (for example, a 256-bit curve is commonly compared with 3072-bit RSA), but the algorithms are more intricate to implement and parameter choices matter. Because public key operations are slow and limited in message size, they are normally used to transport or agree on a symmetric key, and the bulk data is then encrypted with a block cipher (hybrid encryption).
+
+\subsection{Hash Functions and Message Authentication}
+MD5 has practical collision attacks and should not be used for integrity protection against an adversary. SHA-256, from the SHA-2 family in FIPS~180-4, has no known practical attacks and is widely deployed \cite{fips180}. A plain hash detects accidental corruption, but an attacker who can modify a message can also recompute the hash, so protection against active attackers requires a keyed construction such as HMAC \cite{rfc2104} or an AEAD tag, or a digital signature.
+
+\subsection{Key Management}
+Security depends on how keys are generated, distributed, stored and destroyed. Keys must be generated with a cryptographically secure random number generator, stored encrypted at rest, and rotated or revoked when exposed. A key derived from a password must use a deliberately slow, salted key derivation function such as PBKDF2 \cite{sp800132} or scrypt, and separate keys for separate purposes can be derived from one secret using HKDF \cite{rfc5869}. NIST guidance on key management \cite{sp80057} informs the key lifetimes and key-size choices in this project.
+
+\subsection{Authentication}
+Password-based authentication must never store passwords in plain text. Best practice is to store a per-user random salt and the output of a slow key derivation function, compare in constant time, and limit repeated failed attempts. Certificate-based authentication replaces the shared secret with a public key bound to an identity by a signature; it avoids transmitting secrets but needs a trust model. Challenge--response protocols prove possession of a secret or private key without revealing it and resist replay when the challenge is fresh.
+
+\subsection{Securing Internet Services}
+TLS 1.3 \cite{rfc8446} is the standard way to secure internet services: a handshake authenticates the parties and establishes shared keys, and a record layer protects each message with an AEAD cipher. The suite adopts the same layered idea in a reduced form: a handshake based on the public key module and a record layer based on the block cipher module, with sequence numbers to prevent replay and reordering.
+
+\subsection{Summary of the Comparison}
+\begin{table}[H]
+\centering
+\caption{Options considered and the choice made for each module.}
+\label{tab:choices}
+\begin{tabular}{@{}p{3.2cm}p{4.2cm}p{6.6cm}@{}}
+\toprule
+\textbf{Module} & \textbf{Options in spec} & \textbf{Choice and reason}\\
+\midrule
+Block cipher & AES or DES & AES-256 in GCM mode. DES is too weak; GCM gives confidentiality and integrity.\\
+Public key & RSA or ECC & RSA-3072 with OAEP (key transport) and PSS (signatures). Mature, standardised, simple to explain.\\
+Hashing & SHA-256 or MD5 & SHA-256 and HMAC-SHA-256. MD5 is broken for integrity use.\\
+Authentication & Password or certificate & Password-based with salted PBKDF2, plus challenge--response signing for the network handshake.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+% 3. METHODOLOGY
+% ============================================================
+\section{Research and Development Methodology}
+
+The project follows an iterative, phase-based process aligned with the four phases of the specification. Each phase ends with a presentation and demonstration of its deliverables, and the feedback is carried into the next phase.
+
+\begin{itemize}
+  \item \textbf{Requirements first:} user stories from the specification are converted into numbered requirements, and every module design and later test case refers back to a requirement identifier.
+  \item \textbf{Design before code:} cryptographic parameters (algorithm, key size, mode, nonce handling) are decided and justified in this phase, not during coding.
+  \item \textbf{Use of vetted libraries:} the suite builds on the PyCryptodome library used in the project skeleton rather than implementing primitives from scratch, because home-made primitives are error-prone. The suite's own code focuses on correct composition, key handling and protocol design.
+  \item \textbf{Version control and review:} all work is kept in a shared Git repository with feature branches, and every change is merged through a code review by at least one other member.
+  \item \textbf{Regular meetings:} a weekly team meeting (more often near deadlines) records decisions and action items.
+  \item \textbf{Verification:} unit tests are written together with each module, using published test vectors (for example the FIPS and NIST vectors for AES and SHA-256) where available, followed by integration and negative tests in Phase~4.
+\end{itemize}
+
+% ============================================================
+% 4. PHASE 1
+% ============================================================
+\section{Phase 1: Design and Planning}
+
+Deliverables of this phase: project plan, software requirements specification, and design documents.
+
+% ------------------------------------------------------------
+\subsection{Project Plan}
+
+\subsubsection{Development Plan}
+The work is divided into seven sequential modules. Each module is implemented together with its unit tests before the next one starts, and the final module connects all of them in one application.
+
+\begin{table}[H]
+\centering
+\caption{Development plan by module.}
+\label{tab:devplan}
+\begin{tabular}{@{}p{0.8cm}p{4.0cm}p{9.2cm}@{}}
+\toprule
+\textbf{No.} & \textbf{Module} & \textbf{Scope}\\
+\midrule
+1 & AES encryption module & AES-256-GCM, key generation, encryption, decryption and tampering detection\\
+2 & RSA module & RSA key generation, OAEP encryption and decryption, and key export\\
+3 & Hashing module & SHA-256, HMAC-SHA-256 and password hashing\\
+4 & Key management module & Secure key storage, loading, protection and rotation\\
+5 & Authentication module & Registration, login and SQLite database\\
+6 & Networking module & TCP client/server communication and message protocol\\
+7 & Final GUI and integration & Complete messaging application with all modules connected\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Phases, Deliverables and Schedule}
+The proposed schedule works backwards from the submission deadline of Friday, December 18, 2026.
+
+\begin{table}[H]
+\centering
+\caption{Proposed project schedule (dates are planning targets and can be adjusted).}
+\label{tab:schedule}
+\begin{tabular}{@{}p{2.6cm}p{3.4cm}p{5.6cm}p{2.4cm}@{}}
+\toprule
+\textbf{Phase} & \textbf{Target dates} & \textbf{Deliverables} & \textbf{Review}\\
+\midrule
+1. Design and planning & Nov 30 -- Dec 4 & Project plan, SRS, design documents & Presentation and demo\\
+2. Cryptographic modules & Dec 5 -- Dec 9 & Block cipher, public key and hashing code and unit tests & Presentation and demo\\
+3. Key management and authentication & Dec 10 -- Dec 13 & Keystore and authentication code and unit tests & Presentation and demo\\
+4. Integration and testing & Dec 14 -- Dec 17 & Integrated suite, test cases and results & Presentation and demo\\
+Submission & Dec 18 & Final report (Word and PDF) and code (zip) & Final submission\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Work Breakdown}
+\begin{table}[H]
+\centering
+\caption{Work breakdown structure.}
+\label{tab:wbs}
+\begin{tabular}{@{}p{1.2cm}p{9.0cm}p{3.8cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Task} & \textbf{Phase}\\
+\midrule
+T1 & Analyse specification, write SRS & 1\\
+T2 & Define architecture, interfaces and data formats & 1\\
+T3 & Define protocol and threat model & 1\\
+T4 & Set up repository, coding standard and test framework & 1\\
+T5 & Implement and test block cipher module & 2\\
+T6 & Implement and test public key module & 2\\
+T7 & Implement and test hashing module & 2\\
+T8 & Implement and test key management module & 3\\
+T9 & Implement and test authentication module & 3\\
+T10 & Implement secure channel and client/server demo & 4\\
+T11 & Integration, test cases, test execution and fixes & 4\\
+T12 & Final report, presentation slides, packaging & 1--4\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Tools and Environment}
+\begin{itemize}
+  \item Language: Python 3.10 or newer.
+  \item Cryptographic library: PyCryptodome (\texttt{Crypto.*}) as used in the skeleton code.
+  \item Testing: \texttt{pytest} and, where useful, \texttt{unittest.mock}.
+  \item Version control: Git with a shared remote repository and feature branches.
+  \item Documentation: \LaTeX{} for the report and Markdown for the repository README.
+  \item Networking: Python standard library \texttt{socket} and \texttt{threading} modules.
+\end{itemize}
+
+\subsubsection{Risk Management}
+\begin{table}[H]
+\centering
+\caption{Project risks and mitigation.}
+\label{tab:risks}
+\begin{tabular}{@{}p{4.8cm}p{1.8cm}p{7.4cm}@{}}
+\toprule
+\textbf{Risk} & \textbf{Impact} & \textbf{Mitigation}\\
+\midrule
+Short timeline before the deadline & High & Fixed interfaces in Phase~1 so modules are developed in parallel; weekly scope check\\
+Cryptographic misuse (nonce reuse, wrong padding) & High & Single wrapper per primitive, no direct library calls elsewhere, test vectors and negative tests\\
+Integration problems between modules & Medium & Interface contracts (Section~\ref{sec:interfaces}); early integration of stubs\\
+Member unavailable & Medium & Secondary reviewer per module; code kept in shared repository\\
+Library or environment differences & Low & Pinned \texttt{requirements.txt}; same Python version for all members\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------
+\subsection{Software Requirements Specification (SRS)}
+
+\subsubsection{Purpose and Scope}
+This SRS defines the requirements of the \suite{}, a Python application that offers symmetric encryption, public key cryptography, hashing, key management and authentication, and applies them to secure a client/server internet service. It is intended for the project team, the supervisors who evaluate the work, and the testers who derive test cases from it.
+
+\subsubsection{Definitions}
+\begin{description}[leftmargin=3cm,style=nextline]
+  \item[AEAD] Authenticated encryption with associated data.
+  \item[KDF] Key derivation function.
+  \item[OAEP / PSS] Padding schemes for RSA encryption and RSA signatures respectively.
+  \item[Keystore] Encrypted file that holds a user's keys at rest.
+  \item[Session key] Short-lived symmetric key shared by two parties for one connection.
+\end{description}
+
+\subsubsection{Overall Description}
+\textbf{Product perspective.} The suite is a stand-alone Python package with a command-line interface and a demonstration client and server communicating over TCP. It has no dependency on external servers.
+
+\textbf{User classes.}
+\begin{itemize}
+  \item \emph{Registered user:} registers, logs in, manages keys, encrypts, decrypts, signs and verifies data, and communicates with a partner.
+  \item \emph{Communication partner:} the other endpoint of a secure session (a user or the server).
+  \item \emph{Administrator/developer:} runs the server and configures parameters such as key sizes.
+\end{itemize}
+
+\textbf{Operating environment.} Python 3.10 or newer on Windows, Linux or macOS, with PyCryptodome installed.
+
+\textbf{Assumptions and constraints.}
+\begin{itemize}
+  \item The network is untrusted: an attacker can read, modify, replay, drop and inject messages.
+  \item The host operating system and the Python process memory of a legitimate user are trusted.
+  \item Cryptographic primitives come from PyCryptodome and are not re-implemented.
+  \item Randomness comes from \texttt{Crypto.Random.get\_random\_bytes}, which uses the operating system's secure random source.
+\end{itemize}
+
+\subsubsection{User Stories and Traceability}
+\begin{table}[H]
+\centering
+\caption{Mapping of the user stories in the specification to modules and requirement groups.}
+\label{tab:stories}
+\begin{tabular}{@{}p{1cm}p{6.8cm}p{2.9cm}p{2.5cm}@{}}
+\toprule
+\textbf{ID} & \textbf{User story (summary)} & \textbf{Module} & \textbf{Requirements}\\
+\midrule
+US1 & Encrypt messages with a block cipher & Block cipher & FR-BC-*\\
+US2 & Share keys with a partner using public key cryptography & Public key & FR-PK-*\\
+US3 & Verify integrity of received messages with hashing & Hashing & FR-HS-*\\
+US4 & Manage cryptographic keys securely & Key management & FR-KM-*\\
+US5 & Authenticate to the system & Authentication & FR-AU-*\\
+US6 & Secure internet services with the modules & Internet services & FR-IS-*\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Functional Requirements}
+\begin{longtable}{@{}p{1.9cm}p{12.1cm}@{}}
+\caption{Functional requirements.}\label{tab:fr}\\
+\toprule
+\textbf{ID} & \textbf{Requirement}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Requirement}\\
+\midrule
+\endhead
+\multicolumn{2}{@{}l}{\textit{Block cipher module (US1)}}\\
+FR-BC-1 & The system shall encrypt arbitrary-length byte strings with AES-256 in GCM mode and return nonce, ciphertext and authentication tag.\\
+FR-BC-2 & The system shall generate a fresh random nonce for every encryption operation and never reuse a nonce under the same key.\\
+FR-BC-3 & The system shall decrypt and verify the tag, and shall raise an error and return no plaintext if verification fails.\\
+FR-BC-4 & The system shall support associated data that is authenticated but not encrypted (for example message headers).\\
+FR-BC-5 & The system shall encrypt and decrypt files in chunks so large files do not need to fit in memory.\\
+FR-BC-6 & The system shall provide a worker-thread interface with input and output queues, following the project skeleton, with a fresh cipher object per message.\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Public key module (US2)}}\\
+FR-PK-1 & The system shall generate RSA key pairs of at least 3072 bits and export them in PEM format.\\
+FR-PK-2 & The system shall encrypt a symmetric key with the partner's public key using RSA-OAEP with SHA-256, and decrypt it with the private key.\\
+FR-PK-3 & The system shall create and verify digital signatures using RSA-PSS with SHA-256.\\
+FR-PK-4 & The system shall reject keys that are malformed or shorter than the configured minimum size.\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Hashing module (US3)}}\\
+FR-HS-1 & The system shall compute the SHA-256 digest of byte strings and of files (streamed).\\
+FR-HS-2 & The system shall compute and verify HMAC-SHA-256 using a secret key, with constant-time comparison.\\
+FR-HS-3 & The system shall report clearly whether an integrity check succeeded or failed.\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Key management module (US4)}}\\
+FR-KM-1 & The system shall generate symmetric keys and key pairs using a cryptographically secure random source.\\
+FR-KM-2 & The system shall store private and secret keys only in encrypted form in a keystore protected by a key derived from the user's password with a salted KDF.\\
+FR-KM-3 & The system shall distribute session keys to a partner only after encrypting them with the partner's public key (hybrid encryption).\\
+FR-KM-4 & The system shall support listing, exporting public keys, rotating and deleting keys, and shall record key creation time and purpose.\\
+FR-KM-5 & The system shall maintain a trust store of partners' public keys together with their fingerprints (SHA-256), and warn when a presented key does not match.\\
+FR-KM-6 & The system shall derive separate sub-keys for separate purposes (encryption, MAC) from a master secret using HKDF.\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Authentication module (US5)}}\\
+FR-AU-1 & The system shall register users with a username and password, enforcing a minimum password policy.\\
+FR-AU-2 & The system shall store only a random per-user salt and a slow-KDF hash of the password, never the password.\\
+FR-AU-3 & The system shall verify login credentials using constant-time comparison.\\
+FR-AU-4 & The system shall limit repeated failed login attempts by locking the account temporarily.\\
+FR-AU-5 & The system shall authenticate remote parties in the network handshake using challenge--response signed with the RSA private key.\\
+FR-AU-6 & The system shall allow access to key operations and secure sessions only to authenticated users.\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Internet services security module (US6)}}\\
+FR-IS-1 & The system shall provide a TCP client and server that establish a secure session through a handshake that authenticates the parties and agrees on session keys.\\
+FR-IS-2 & The system shall protect every application message with AEAD encryption and a sequence number to prevent replay and reordering.\\
+FR-IS-3 & The system shall close the connection when a message fails verification or arrives out of sequence.\\
+FR-IS-4 & The system shall provide at least one demonstration service, a secure chat and secure file transfer, using the secure channel.\\
+FR-IS-5 & The system shall support encryption of data at rest, such as stored messages and files, using the block cipher module.\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{User interface}}\\
+FR-UI-1 & The system shall provide a command-line interface for all user operations with clear error messages that do not leak secrets.\\
+\bottomrule
+\end{longtable}
+
+\subsubsection{Non-Functional Requirements}
+\begin{table}[H]
+\centering
+\caption{Non-functional requirements.}
+\label{tab:nfr}
+\begin{tabular}{@{}p{1.9cm}p{2.8cm}p{9.3cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Category} & \textbf{Requirement}\\
+\midrule
+NFR-1 & Security & Secrets (keys, passwords) shall never be logged, printed or written to disk unencrypted.\\
+NFR-2 & Security & Only standard algorithms from vetted libraries shall be used; no custom cryptography.\\
+NFR-3 & Performance & Encrypting a 100~MB file shall complete in a reasonable time on a typical laptop (target: under 30 seconds excluding disk speed).\\
+NFR-4 & Reliability & All modules shall fail safely: any verification failure shall raise an explicit exception and release no data.\\
+NFR-5 & Maintainability & Code shall follow PEP~8, include docstrings, and each module shall have unit tests.\\
+NFR-6 & Modularity & Modules shall interact only through the interfaces defined in the design document.\\
+NFR-7 & Portability & The suite shall run on Windows, Linux and macOS with Python 3.10+.\\
+NFR-8 & Usability & Each command shall show usage help and meaningful error messages.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Use Cases}
+\begin{table}[H]
+\centering
+\caption{Main use cases.}
+\label{tab:usecases}
+\begin{tabular}{@{}p{1.3cm}p{3.6cm}p{9.1cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Use case} & \textbf{Main flow}\\
+\midrule
+UC1 & Register and log in & User chooses a password; the system stores salt and hash; on later login the password is verified and a keystore is unlocked.\\
+UC2 & Generate keys & Authenticated user generates an RSA key pair; the private key is stored encrypted in the keystore and the public key is exported.\\
+UC3 & Secure chat session & Client connects to the server, both authenticate and agree on session keys, then exchange AEAD-protected messages.\\
+UC4 & Encrypt a file at rest & User selects a file; the system encrypts it with AES-GCM using a key from the keystore and writes the encrypted file.\\
+UC5 & Verify integrity & User computes the SHA-256 digest or HMAC of a received file and compares it with the expected value.\\
+UC6 & Rotate a key & User creates a new key; the old key is kept only to decrypt old data, and the new key is used from then on.\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------
+\subsection{Design Documents}
+
+\subsubsection{System Architecture}
+The suite is organised in layers. The three primitive modules (block cipher, public key and hashing) are independent. The key management and authentication modules use them, and the internet services module combines everything. The command-line interface sits on top.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.9cm and 0.7cm]
+  % top layer
+  \node[ext,minimum width=11.5cm] (cli) {Command-line interface and demo client/server applications};
+  % service layer
+  \node[mod,below=of cli,minimum width=11.5cm] (net) {Internet Services Security Module\\[-2pt]{\footnotesize handshake, secure channel, secure chat/file transfer}};
+  % middle layer
+  \node[mod,below=of net,xshift=-3.0cm] (km) {Key Management Module\\[-2pt]{\footnotesize generation, keystore, distribution}};
+  \node[mod,right=0.8cm of km] (au) {Authentication Module\\[-2pt]{\footnotesize registration, login, challenge--response}};
+  % bottom layer
+  \node[core,below=of km,xshift=-1.6cm,minimum width=3.4cm] (bc) {Block Cipher Module\\[-2pt]{\footnotesize AES-256-GCM}};
+  \node[core,right=0.5cm of bc,minimum width=3.4cm] (pk) {Public Key Module\\[-2pt]{\footnotesize RSA-OAEP, RSA-PSS}};
+  \node[core,right=0.5cm of pk,minimum width=3.4cm] (hs) {Hashing Module\\[-2pt]{\footnotesize SHA-256, HMAC, PBKDF2}};
+  % lib
+  \node[ext,below=of pk,minimum width=11.5cm] (lib) {PyCryptodome and Python standard library (\texttt{socket}, \texttt{threading}, \texttt{queue})};
+
+  \draw[arr] (cli) -- (net);
+  \draw[arr] (net) -- (km);
+  \draw[arr] (net) -- (au);
+  \draw[arr] (km.south) -- ++(0,-0.3) -| (bc.north);
+  \draw[arr] (km.south) -- ++(0,-0.3) -| (pk.north);
+  \draw[arr] (au.south) -- ++(0,-0.3) -| (hs.north);
+  \draw[arr] (bc) -- (lib);
+  \draw[arr] (pk) -- (lib);
+  \draw[arr] (hs) -- (lib);
+\end{tikzpicture}
+\caption{Layered architecture of the \suite{}. Arrows show ``uses'' dependencies.}
+\label{fig:arch}
+\end{figure}
+
+\subsubsection{Module Design}\label{sec:interfaces}
+Each module exposes a small interface. The signatures below are the contracts that other modules depend on and will be kept stable.
+
+\begin{lstlisting}
+# block_cipher.py
+def generate_key(size: int = 32) -> bytes
+def encrypt(key: bytes, plaintext: bytes, aad: bytes = b"") -> tuple[bytes, bytes, bytes]
+        # returns (nonce, ciphertext, tag)
+def decrypt(key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes,
+            aad: bytes = b"") -> bytes     # raises ValueError on failure
+def encrypt_file(key: bytes, in_path: str, out_path: str) -> None
+def decrypt_file(key: bytes, in_path: str, out_path: str) -> None
+class EncryptionWorker(threading.Thread): ...   # queue-based, from skeleton
+
+# public_key.py
+def generate_keypair(bits: int = 3072) -> tuple[bytes, bytes]   # (private_pem, public_pem)
+def encrypt_key(public_pem: bytes, data: bytes) -> bytes        # RSA-OAEP
+def decrypt_key(private_pem: bytes, blob: bytes) -> bytes
+def sign(private_pem: bytes, message: bytes) -> bytes           # RSA-PSS
+def verify(public_pem: bytes, message: bytes, signature: bytes) -> bool
+
+# hashing.py
+def sha256(data: bytes) -> bytes
+def sha256_file(path: str) -> bytes
+def hmac_sha256(key: bytes, data: bytes) -> bytes
+def verify_hmac(key: bytes, data: bytes, tag: bytes) -> bool    # constant time
+def pbkdf2(password: str, salt: bytes, iterations: int, length: int) -> bytes
+def hkdf(secret: bytes, info: bytes, length: int) -> bytes
+
+# key_manager.py
+class KeyStore:
+    def create(path: str, password: str) -> "KeyStore"
+    def open(path: str, password: str) -> "KeyStore"
+    def add_key(name: str, key: bytes, purpose: str) -> None
+    def get_key(name: str) -> bytes
+    def rotate_key(name: str) -> None
+    def delete_key(name: str) -> None
+    def export_public(name: str) -> bytes
+def fingerprint(public_pem: bytes) -> str
+
+# authentication.py
+def register(username: str, password: str) -> None
+def login(username: str, password: str) -> bool
+def make_challenge() -> bytes
+def answer_challenge(private_pem: bytes, challenge: bytes) -> bytes
+def check_challenge(public_pem: bytes, challenge: bytes, answer: bytes) -> bool
+
+# secure_channel.py
+class SecureServer: ...   # accept(), handshake(), recv(), send()
+class SecureClient: ...   # connect(), handshake(), recv(), send()
+\end{lstlisting}
+
+\paragraph{Design notes on the skeleton.}
+The supplied skeleton creates one \texttt{AES.new(key, AES.MODE\_EAX)} object in the constructor and calls \texttt{encrypt\_and\_digest} on it for every message. A PyCryptodome cipher object in EAX mode can encrypt only once, and its nonce must not be reused, so the design creates a new cipher object (with a fresh random nonce) for each message and returns the nonce with the ciphertext and tag. The queue-based worker pattern is kept because it integrates well with the network code, and the worker is adapted accordingly.
+
+\subsubsection{Cryptographic Design Decisions}
+\begin{table}[H]
+\centering
+\caption{Cryptographic parameters.}
+\label{tab:params}
+\begin{tabular}{@{}p{3.6cm}p{5.0cm}p{5.4cm}@{}}
+\toprule
+\textbf{Purpose} & \textbf{Algorithm and parameters} & \textbf{Notes}\\
+\midrule
+Bulk encryption & AES-256-GCM, 96-bit random nonce, 128-bit tag & AEAD; nonce unique per message\\
+Key transport & RSA-3072, OAEP with SHA-256 & Only small data (session keys) is encrypted\\
+Signatures & RSA-PSS with SHA-256 & Handshake authentication\\
+Integrity & SHA-256, HMAC-SHA-256 & Digest comparison in constant time\\
+Password hashing & PBKDF2-HMAC-SHA-256, 16-byte salt, at least 200\,000 iterations & Iteration count configurable\\
+Keystore protection & Key from PBKDF2, then AES-256-GCM & Header, salt and iterations stored in file\\
+Sub-key derivation & HKDF-SHA-256 & Separate keys per direction and purpose\\
+Random numbers & \texttt{get\_random\_bytes} & OS secure random source\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Secure Channel Protocol}
+The internet services module uses a reduced TLS-like protocol. Both parties hold an RSA key pair, and each knows the other's public key through the trust store.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small]
+  \node[ext,minimum width=2.6cm] (C) at (0,0) {Client};
+  \node[ext,minimum width=2.6cm] (S) at (9,0) {Server};
+  \draw[thick,dashed] (C.south) -- ++(0,-9.2);
+  \draw[thick,dashed] (S.south) -- ++(0,-9.2);
+
+  \draw[arr] (0,-1.2) -- node[above,font=\footnotesize] {1. ClientHello: $N_C$, client identity} (9,-1.2);
+  \draw[arr] (9,-2.4) -- node[above,font=\footnotesize] {2. ServerHello: $N_S$, $\mathrm{Sig}_S(N_C \,\|\, N_S)$} (0,-2.4);
+  \draw[arr] (0,-3.9) -- node[above,font=\footnotesize,align=center] {3. $\mathrm{Enc}_{PK_S}(K_{pre})$,\\$\mathrm{Sig}_C(N_C \,\|\, N_S \,\|\, \mathrm{Enc}_{PK_S}(K_{pre}))$} (9,-3.9);
+  \node[align=center,font=\footnotesize] at (4.5,-5.0) {Both sides derive keys with HKDF:\\$K_{c\rightarrow s},\,K_{s\rightarrow c}=\mathrm{HKDF}(K_{pre},\,N_C\,\|\,N_S)$};
+  \draw[arr] (9,-6.2) -- node[above,font=\footnotesize] {4. Finished: $\mathrm{AEAD}_{K_{s\rightarrow c}}$(hash of transcript)} (0,-6.2);
+  \draw[arr] (0,-7.3) -- node[above,font=\footnotesize] {5. Finished: $\mathrm{AEAD}_{K_{c\rightarrow s}}$(hash of transcript)} (9,-7.3);
+  \draw[arr] (0,-8.6) -- node[above,font=\footnotesize] {6. Data: seq, nonce, ciphertext, tag} (9,-8.6);
+\end{tikzpicture}
+\caption{Handshake and start of data transfer in the secure channel.}
+\label{fig:handshake}
+\end{figure}
+
+\textbf{Properties.} Fresh nonces $N_C$ and $N_S$ protect against replay of old handshakes. Signatures authenticate each side and bind the key exchange to the nonces. The \textit{Finished} messages confirm that both sides derived the same keys and saw the same transcript, which detects tampering with the handshake. The data records use a separate key for each direction, and the sequence number is authenticated as associated data so replayed, dropped or reordered records are detected.
+
+\textbf{Known limitation.} Because the pre-master secret is encrypted with the server's long-term RSA key, the protocol does not provide forward secrecy. This is documented as a limitation; a Diffie--Hellman exchange could be added later as an extension.
+
+\subsubsection{Message and File Formats}
+\begin{table}[H]
+\centering
+\caption{Data formats.}
+\label{tab:formats}
+\begin{tabular}{@{}p{3.4cm}p{10.6cm}@{}}
+\toprule
+\textbf{Item} & \textbf{Layout}\\
+\midrule
+Network record & length (4 bytes) $\|$ sequence number (8 bytes) $\|$ nonce (12 bytes) $\|$ ciphertext $\|$ tag (16 bytes); sequence number and length are authenticated as associated data\\
+Encrypted file & magic (4 bytes) $\|$ version (1 byte) $\|$ chunk size (4 bytes) $\|$ per-chunk: nonce $\|$ ciphertext $\|$ tag\\
+Keystore file & magic $\|$ version $\|$ KDF salt (16 bytes) $\|$ iteration count (4 bytes) $\|$ nonce $\|$ AES-GCM encrypted JSON of keys $\|$ tag\\
+User database entry & username, salt (hex), iterations, password hash (hex), failed-attempt counter, lock-until time\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Data Flow: Secure Message Transmission}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.6cm,font=\small]
+  \node[ext] (m) {Plaintext\\message};
+  \node[mod,right=of m,minimum width=2.4cm] (a) {Authenticated\\session};
+  \node[core,right=of a,minimum width=2.4cm] (e) {AES-256-GCM\\encrypt};
+  \node[mod,right=of e,minimum width=2.4cm] (r) {Add seq.\ no.\\and frame};
+  \node[ext,right=of r] (n) {TCP\\network};
+  \draw[arr] (m)--(a);\draw[arr] (a)--(e);\draw[arr] (e)--(r);\draw[arr] (r)--(n);
+\end{tikzpicture}
+\caption{Sending path for a message (the receiving path is the reverse, with tag and sequence verification).}
+\label{fig:flow}
+\end{figure}
+
+\subsubsection{Threat Model}
+\begin{table}[H]
+\centering
+\caption{Threats and countermeasures.}
+\label{tab:threats}
+\begin{tabular}{@{}p{3.6cm}p{4.8cm}p{5.6cm}@{}}
+\toprule
+\textbf{Threat} & \textbf{Description} & \textbf{Countermeasure}\\
+\midrule
+Eavesdropping & Attacker reads traffic or stored files & AES-256-GCM for data in transit and at rest\\
+Tampering & Attacker modifies messages or files & GCM tag, HMAC, signatures\\
+Replay and reordering & Attacker resends or reorders old records & Handshake nonces, authenticated sequence numbers\\
+Impersonation / man-in-the-middle & Attacker pretends to be a party & Signed handshake, trust store with key fingerprints\\
+Password guessing & Offline or online guessing of passwords & Salted slow KDF, lockout after repeated failures\\
+Key theft from disk & Attacker obtains keystore file & Keystore encrypted under password-derived key\\
+Nonce reuse & Same nonce used twice with one key & Fresh random nonce per message, key rotation limits\\
+Timing attacks & Leak of secrets through comparison time & Constant-time comparisons\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Planned Project Structure}
+\begin{lstlisting}[numbers=none]
+secure_suite/
+  suite/
+    block_cipher.py      public_key.py       hashing.py
+    key_manager.py       authentication.py   secure_channel.py
+    cli.py
+  demo/
+    server.py            client.py
+  tests/
+    test_block_cipher.py ... test_integration.py
+  docs/                  (report, slides)
+  requirements.txt       README.md
+\end{lstlisting}
+
+% ------------------------------------------------------------
+\subsection{Answers to the Phase 1 Questions}
+
+\subsubsection*{Question 1: What are the key components of the Secure Communication Suite?}
+The suite has six components, each corresponding to a module of the specification, plus a command-line interface:
+\begin{enumerate}
+  \item \textbf{Block Cipher Module}, which provides symmetric authenticated encryption of messages and files.
+  \item \textbf{Public Key Cryptosystem Module}, which provides key pair generation, key transport and digital signatures.
+  \item \textbf{Hashing Module}, which provides digests, HMAC and key derivation for integrity checks and password handling.
+  \item \textbf{Key Management Module}, which handles key generation, encrypted storage, distribution, rotation and a trust store.
+  \item \textbf{Authentication Module}, which registers users, verifies passwords and authenticates remote parties by challenge--response.
+  \item \textbf{Internet Services Security Module}, which combines the other modules into a secure client/server channel and secures data at rest.
+\end{enumerate}
+
+\subsubsection*{Question 2: What cryptographic techniques will be used in the project?}
+\begin{itemize}
+  \item AES-256 in GCM mode for symmetric authenticated encryption.
+  \item RSA-3072 with OAEP for key transport and with PSS for digital signatures; hybrid encryption combines RSA and AES.
+  \item SHA-256 for digests and HMAC-SHA-256 for keyed integrity.
+  \item PBKDF2-HMAC-SHA-256 for password hashing and keystore key derivation, and HKDF for sub-key derivation.
+  \item Challenge--response with signatures for authentication in the handshake.
+  \item A secure random number generator for keys, salts and nonces.
+\end{itemize}
+
+\subsubsection*{Question 3: What are the main functions of each module in the suite?}
+\begin{table}[H]
+\centering
+\caption{Main functions of each module.}
+\label{tab:functions}
+\begin{tabular}{@{}p{3.6cm}p{10.4cm}@{}}
+\toprule
+\textbf{Module} & \textbf{Main functions}\\
+\midrule
+Block cipher & Generate keys; encrypt and decrypt messages with AEAD; encrypt and decrypt files in chunks; queue-based encryption worker; detect tampering via the tag\\
+Public key & Generate RSA key pairs; export and import PEM keys; encrypt and decrypt session keys with OAEP; sign and verify with PSS\\
+Hashing & SHA-256 of data and files; HMAC creation and verification; PBKDF2 and HKDF key derivation; constant-time comparison\\
+Key management & Secure generation; encrypted keystore; key listing, export, rotation and deletion; session key distribution using the partner's public key; trust store and fingerprints\\
+Authentication & User registration; salted password hashing and login verification; attempt limiting; challenge generation and signed responses\\
+Internet services & Handshake, key agreement and session key derivation; encrypted and sequence-numbered records; secure chat and file transfer demo; encryption of stored data\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Phase 1 Summary}
+Phase~1 has produced a project plan with roles, schedule, work breakdown and risks; an SRS with traceable functional and non-functional requirements; and design documents covering architecture, interfaces, cryptographic parameters, protocol, data formats and threat model. Together they provide the basis for implementing the cryptographic modules in Phase~2.
+
+% ============================================================
+% 5. PHASE 2
+% ============================================================
+\section{Phase 2: Development of Cryptographic Modules}
+
+Deliverables of this phase: working code for the block cipher, public key cryptosystem and hashing modules. The block cipher, public key and hashing modules are documented below. Items still to be added (screenshots) are marked in red.
+
+% ------------------------------------------------------------
+\subsection{Block Cipher Module (AES-256-GCM)}
+
+\subsubsection{Overview}
+The block cipher module is implemented in three Python files and a graphical front end:
+\begin{itemize}
+  \item \texttt{aes\_cipher.py}: key handling and authenticated encryption and decryption of messages of any length.
+  \item \texttt{file\_encryption.py}: streaming encryption and decryption of files in 64~KiB chunks, so large files never have to fit in memory.
+  \item \texttt{encryption\_worker.py}: the queue-based worker thread from the course skeleton, corrected so that every message gets a fresh cipher object and nonce.
+  \item A GUI page ``AES-256-GCM Block Cipher'' with a \emph{Text messages} tab and a \emph{Files} tab, used to demonstrate and test the module.
+\end{itemize}
+All files use PyCryptodome (\texttt{Crypto.Cipher.AES} in GCM mode) and do not implement any primitive themselves.
+
+\subsubsection{Public Interface}
+\begin{table}[H]
+\centering
+\caption{Main functions of the block cipher module.}
+\label{tab:aesapi}
+\begin{tabular}{@{}p{5.2cm}p{8.8cm}@{}}
+\toprule
+\textbf{Function / class} & \textbf{Purpose}\\
+\midrule
+\texttt{generate\_key()} & Returns a new random 256-bit key from the operating system's secure random source\\
+\texttt{validate\_key(key)} & Accepts only 32-byte keys; AES-128 and AES-192 keys are rejected on purpose; the key is never shown in an error message\\
+\texttt{key\_fingerprint(key)} & Short identifier such as \texttt{3f4b-35c5} (first 4 bytes of SHA-256 of the key) so two users can check they hold the same key without revealing it\\
+\texttt{encrypt\_message(key, plaintext, aad)} & Encrypts with a fresh cipher object and a fresh random 96-bit nonce; returns \texttt{EncryptedMessage(ciphertext, nonce, tag)}\\
+\texttt{decrypt\_message(key, ciphertext, nonce, tag, aad)} & Verifies the tag and returns the plaintext; otherwise raises \texttt{DecryptionError} and returns nothing\\
+\texttt{EncryptedMessage} & Result type with \texttt{to\_bytes()} / \texttt{from\_bytes()} (\texttt{nonce $\|$ ciphertext $\|$ tag}) and \texttt{to\_dict()} / \texttt{from\_dict()} (Base64 fields for JSON)\\
+\texttt{new\_gcm\_cipher(key, nonce)} & Creates a fresh GCM cipher object; used by the file module for streaming\\
+\texttt{encrypt\_file}, \texttt{decrypt\_file} & Chunked file encryption and decryption with an optional progress callback\\
+\texttt{EncryptionWorker} & Thread that reads plaintexts from an input queue and writes \texttt{EncryptedMessage} results to an output queue; stops on \texttt{None}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Design Decisions}
+\begin{itemize}
+  \item \textbf{Fresh cipher object and nonce for every message.} The course skeleton created one EAX cipher object and reused it for many messages, which is incorrect. Here every call to \texttt{encrypt\_message} builds a new GCM object with a new random nonce. With random 96-bit nonces, a single key should encrypt fewer than $2^{32}$ messages.
+  \item \textbf{Associated data (AAD).} Optional data such as a header (sender, recipient, sequence number) is authenticated but not encrypted. The same AAD must be supplied for decryption, otherwise verification fails.
+  \item \textbf{One generic error.} A wrong key, or a modified ciphertext, nonce, tag or AAD, all raise the same \texttt{DecryptionError}, so an attacker learns nothing about the reason. A key of the wrong size raises \texttt{InvalidKeyError}, because that is a programming error and not an attack.
+  \item \textbf{No plaintext on failure.} PyCryptodome's \texttt{decrypt\_and\_verify} checks the tag in constant time and returns plaintext only if the tag is valid.
+  \item \textbf{Wire format.} Messages are serialised as \texttt{nonce (12 bytes) $\|$ ciphertext $\|$ tag (16 bytes)}, which the later modules (key management and networking) use.
+\end{itemize}
+
+\subsubsection{File Encryption}
+Files are encrypted as a single GCM stream, read and written in 64~KiB chunks. A new random nonce is used for each file.
+
+\begin{table}[H]
+\centering
+\caption{Encrypted file format (version 1, extension \texttt{.scs}).}
+\label{tab:scsformat}
+\begin{tabular}{@{}p{3.4cm}p{10.6cm}@{}}
+\toprule
+\textbf{Field} & \textbf{Description}\\
+\midrule
+Magic & \texttt{SCSAES} (6 bytes), identifies the file type\\
+Version & 1 byte, currently 1\\
+Nonce & 12 bytes, random per file\\
+Ciphertext & $n$ bytes, same length as the plaintext\\
+Tag & 16 bytes, GCM authentication tag over the whole file\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item The 19-byte header (magic, version, nonce) is authenticated as associated data, so changing any part of it is detected.
+  \item Output is written to a temporary file in the destination folder and moved into place with \texttt{os.replace} only after success. When decrypting, the output file therefore appears only after the tag has been verified, and tampered input never produces an output file.
+  \item Decryption first checks the public header. A file without a valid header raises \texttt{NotEncryptedFileError}, so the user is told they chose the wrong file. A correct header with a wrong key or modified data raises the generic \texttt{DecryptionError}. The header check reveals nothing about the key.
+  \item Input and output must be different files, and a single stream is limited to about 64~GiB, the GCM limit for one key and nonce.
+\end{itemize}
+
+\subsubsection{Demonstration}
+Figures~\ref{fig:aestext}--\ref{fig:aesdec} show the module running in the GUI. The key fingerprint \texttt{3f4b-35c5} is the same in all three, confirming that the same key was used.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth,keepaspectratio]{fig_text_messages.png}
+\caption{Text message encryption and decryption. The ciphertext, nonce and tag are shown separately, and the tag is verified before the plaintext is displayed.}
+\label{fig:aestext}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth,keepaspectratio]{fig_file_encrypt.png}
+\caption{Encrypting a PDF file to a \texttt{.scs} file.}
+\label{fig:aesenc}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth,keepaspectratio]{fig_file_decrypt.png}
+\caption{Decrypting the \texttt{.scs} file back to the original PDF after the tag is verified.}
+\label{fig:aesdec}
+\end{figure}
+
+\subsubsection{Deviations from the Phase 1 Design}
+\begin{itemize}
+  \item The encrypted file uses one nonce and one tag per file (Table~\ref{tab:scsformat}) instead of a nonce and tag for every chunk as sketched in Table~\ref{tab:formats}. This is simpler and still authenticates the entire file.
+  \item Function names differ slightly from the Phase 1 interface: \texttt{encrypt\_message} and \texttt{decrypt\_message} replace \texttt{encrypt} and \texttt{decrypt}, and decryption raises \texttt{DecryptionError} instead of \texttt{ValueError}.
+\end{itemize}
+
+% ------------------------------------------------------------
+\subsection{Public Key Cryptosystem Module (RSA)}
+
+\subsubsection{Overview}
+The public key module is implemented in one Python file, \texttt{rsa\_cipher.py}, built on PyCryptodome (\texttt{Crypto.PublicKey.RSA} and \texttt{Crypto.Cipher.PKCS1\_OAEP}); no primitive is implemented by hand. Its role in the suite is to let two users who have never shared a secret exchange one. Each user publishes a public key and keeps the private key. Anyone can encrypt with the public key, and only the owner of the private key can decrypt. In Phase~3 the module is used by the key management system to send an AES-256 session key to a partner (hybrid encryption). The module itself is independent of the AES module.
+
+\subsubsection{Public Interface}
+\begin{table}[H]
+\centering
+\caption{Main functions of the public key module.}
+\label{tab:rsaapi}
+\begin{tabular}{@{}p{5.6cm}p{8.4cm}@{}}
+\toprule
+\textbf{Function / class} & \textbf{Purpose}\\
+\midrule
+\texttt{generate\_key\_pair(bits)} & Generates a new key pair and returns \texttt{(private\_key, public\_key)}. \texttt{bits} must be 2048 or 3072 (default 3072); the public exponent is 65537\\
+\texttt{validate\_key(key, require\_private)} & Checks that the object is an RSA key of at least 2048 bits, and optionally that it contains the private part; error messages never contain key material\\
+\texttt{max\_plaintext\_size(key)} & Largest plaintext RSA-OAEP-SHA-256 can encrypt: $k - 66$ bytes (190 for RSA-2048, 318 for RSA-3072)\\
+\texttt{encrypt\_message(public\_key, plaintext, label)} & Encrypts a short message with RSA-OAEP (SHA-256, MGF1-SHA-256); \texttt{str} input is UTF-8 encoded; optional label is associated data\\
+\texttt{decrypt\_message(private\_key, ciphertext, label)} & Decrypts with the private key; raises the single generic \texttt{RSADecryptionError} on any failure\\
+\texttt{export\_public\_key(key)} & Public key as PEM (SubjectPublicKeyInfo)\\
+\texttt{export\_private\_key(key, passphrase)} & Private key as password-protected PKCS\#8 PEM (scrypt and AES-256-GCM); passphrase of at least 8 characters\\
+\texttt{import\_key(data, passphrase)} & Loads a PEM public key or an encrypted PEM private key; refuses unencrypted private keys\\
+\texttt{public\_key\_fingerprint(key, short)} & SHA-256 fingerprint of the DER public key, written as groups of four hex digits (\texttt{3f9a:1c2e:\ldots}); \texttt{short=True} gives the first 8 bytes for display\\
+\texttt{RSACipherError} and subclasses & \texttt{InvalidRSAKeyError}, \texttt{RSADecryptionError}, \texttt{PrivateKeyLoadError}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Design Decisions}
+\begin{itemize}
+  \item \textbf{Key sizes.} RSA-3072 is the default and RSA-2048 is allowed; anything smaller is rejected by \texttt{validate\_key} and the key size must be one of the two allowed values. The public exponent is fixed at 65537.
+  \item \textbf{OAEP with SHA-256.} Textbook RSA is insecure, so only RSA-OAEP is offered. OAEP is randomised, so the same message encrypts differently every time. The size limit is
+  \[
+    k - 2\,h_{\mathrm{Len}} - 2 = k - 66 \ \mathrm{bytes},
+  \]
+  where $k$ is the key size in bytes and $h_{\mathrm{Len}} = 32$ for SHA-256. A longer plaintext raises an error. This is why RSA is used for session keys and not for whole messages.
+  \item \textbf{Optional label.} The OAEP label is authenticated but not encrypted, and the same label must be given for decryption, otherwise decryption fails. The key management system (Phase~3) uses the label to bind a wrapped session key to its context.
+  \item \textbf{Private keys are never stored in the clear.} The private key is exported only as PKCS\#8 PEM encrypted with scrypt (a deliberately slow key derivation function that slows down password guessing) and AES-256-GCM, with a passphrase of at least 8 characters. \texttt{import\_key} refuses to load an unencrypted private key, and also refuses a public-looking PEM that turns out to contain a private key, so the suite never handles a private key in the clear on disk.
+  \item \textbf{One generic decryption error.} A wrong private key, a wrong label, a ciphertext of the wrong length or a modified ciphertext all raise the same \texttt{RSADecryptionError}, so the errors cannot be used as a padding oracle. A wrong or missing passphrase, or corrupted private key data, raises \texttt{PrivateKeyLoadError}; a wrong type of key, a key that is too small, or a public key where a private key is required raises \texttt{InvalidRSAKeyError}.
+  \item \textbf{Key fingerprints.} The SHA-256 fingerprint of the DER-encoded public key lets partners compare keys out of band (in person or by phone). If the keys differ, a key was swapped, which detects a man-in-the-middle attack. The key management system uses these fingerprints to check recipients' public keys.
+\end{itemize}
+
+\subsubsection{Demonstration}
+\todo{Screenshots of key generation, public key export, fingerprint comparison, and encryption and decryption of a session key to be added.}
+
+\subsubsection{Deviations from the Phase 1 Design}
+\begin{itemize}
+  \item Keys are handled as PyCryptodome key objects inside the module and exported to PEM with \texttt{export\_public\_key} and \texttt{export\_private\_key}, instead of passing PEM bytes between functions as sketched in Section~\ref{sec:interfaces}. Function names differ: \texttt{generate\_key\_pair}, \texttt{encrypt\_message} and \texttt{decrypt\_message} replace \texttt{generate\_keypair}, \texttt{encrypt\_key} and \texttt{decrypt\_key}.
+  \item RSA-PSS signatures (\texttt{sign} and \texttt{verify}, requirement FR-PK-3) are not part of the current version of this module.
+  \item RSA-2048 is accepted in addition to RSA-3072, and 2048 bits is the minimum accepted size.
+\end{itemize}
+
+% ------------------------------------------------------------
+\subsection{Hashing Module (SHA-256)}
+
+\subsubsection{Overview}
+The hashing module is implemented in one Python file, \texttt{hashing.py}, using the standard \texttt{hashlib} library (OpenSSL) and \texttt{hmac.compare\_digest}. Its role is data integrity. The sender computes the SHA-256 hash of a message or file and sends it with the data. The receiver hashes what arrived and compares the two values. The module is independent of the AES and RSA modules.
+
+\subsubsection{Public Interface}
+\begin{table}[H]
+\centering
+\caption{Main functions of the hashing module.}
+\label{tab:hashapi}
+\begin{tabular}{@{}p{5.4cm}p{8.6cm}@{}}
+\toprule
+\textbf{Function} & \textbf{Purpose}\\
+\midrule
+\texttt{hash\_message(message)} & SHA-256 of text or bytes as 64 lowercase hexadecimal characters; \texttt{str} input is UTF-8 encoded\\
+\texttt{verify\_hash(message, original\_hash)} & Returns \texttt{True} if the SHA-256 of the message equals the expected hash, otherwise \texttt{False}\\
+\texttt{compare\_hashes(hash\_a, hash\_b)} & Compares two hex digests, for example a file hash against a published value\\
+\texttt{hash\_file(path, chunk\_size, progress)} & SHA-256 of a file read in 64~KiB chunks; the optional callback \texttt{progress(done\_bytes, total\_bytes)} is called after every chunk so a GUI can show a progress bar\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Design Decisions}
+\begin{itemize}
+  \item \textbf{Why a hash detects changes.} SHA-256 has the avalanche effect: changing even one bit of the input gives a completely different 256-bit hash. It is also collision resistant, so it is computationally infeasible to find a different input with the same hash. A matching hash therefore means the data is unchanged.
+  \item \textbf{Constant-time comparison.} Hashes are compared with \texttt{hmac.compare\_digest}, so the comparison time does not reveal where two hashes differ.
+  \item \textbf{Tolerant but safe input.} The expected hash may be upper- or lowercase and may contain spaces or line breaks, which are ignored. A malformed expected hash (wrong length or non-hex characters) returns \texttt{False}; received data can never cause an exception.
+  \item \textbf{Streaming for files.} Files are read in 64~KiB chunks, so large files never have to fit in memory. A non-positive chunk size raises \texttt{ValueError}, and an unreadable file raises \texttt{OSError}.
+  \item \textbf{Known limitation.} A bare hash detects changes only if the hash itself reaches the receiver unmodified. An attacker who can change the message can also recompute its hash, so the hash must travel over another channel or be protected by a signature or an HMAC. The AES-GCM module does not have this limitation because its authentication tag is keyed.
+\end{itemize}
+
+\subsubsection{Demonstration}
+\todo{Screenshots of hashing a message, verifying a modified message, and hashing a file with the progress bar to be added.}
+
+\subsubsection{Deviations from the Phase 1 Design}
+\begin{itemize}
+  \item The current version of this module contains SHA-256 hashing, verification and file hashing only. HMAC-SHA-256, PBKDF2 and HKDF (requirements FR-HS-2 and FR-KM-6) are not included. Phase~3 uses Argon2id instead of PBKDF2 for passwords (Section~\ref{sec:p3deviations}).
+  \item Function names differ from the Phase 1 interface: \texttt{hash\_message} and \texttt{hash\_file} replace \texttt{sha256} and \texttt{sha256\_file}, and the digest is returned as a hexadecimal string instead of bytes.
+\end{itemize}
+
+% ------------------------------------------------------------
+\subsection{Phase 2 Testing}
+The three modules are covered by 87 unit tests, all passing, plus GUI smoke tests for each page.
+
+\begin{table}[H]
+\centering
+\caption{Unit tests of the Phase 2 modules.}
+\label{tab:p2tests}
+\begin{tabular}{@{}p{3.9cm}p{1.0cm}p{9.1cm}@{}}
+\toprule
+\textbf{Test file} & \textbf{Tests} & \textbf{Main checks}\\
+\midrule
+\texttt{test\_aes\_cipher.py} & 23 & Random 256-bit keys; wrong sizes rejected; fresh nonce per message; any change to ciphertext, nonce, tag or AAD rejected with one generic error; GCM test vector\\
+\texttt{test\_file\_encryption.py} & 16 & Multi-chunk and empty files; tampering and truncation detected; no output on failure; wrong file type reported\\
+\texttt{test\_encryption\_worker.py} & 9 & Fresh nonce per message; a bad item does not stop the thread; skeleton-compatible constructor\\
+\texttt{test\_rsa.py} & 26 & Key sizes; OAEP round trip, size limit and label; generic decryption error; encrypted PEM import/export; fingerprints\\
+\texttt{test\_hashing.py} & 13 & FIPS~180-4 test vectors; avalanche effect; verification and malformed hashes; chunked file hashing\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------
+\subsection{Answers to the Phase 2 Questions}
+
+\subsubsection*{Question 1: How does the block cipher module work?}
+The module encrypts data with AES-256 in Galois/Counter Mode (GCM), which provides confidentiality and integrity in a single operation.
+\begin{enumerate}
+  \item A 256-bit key is generated from the operating system's secure random source (or supplied as Base64) and checked to be exactly 32 bytes.
+  \item For every message, a new GCM cipher object is created with a fresh random 96-bit nonce. Optional associated data, such as a header, is added so that it is authenticated but not encrypted.
+  \item The plaintext is encrypted and a 128-bit authentication tag is computed. The module returns the nonce, ciphertext and tag, which are stored or sent together as \texttt{nonce $\|$ ciphertext $\|$ tag}.
+  \item To decrypt, the receiver recomputes the tag using the same key, nonce and associated data. If the tag matches, the plaintext is returned. If the key is wrong or anything was modified, a single generic error is raised and no plaintext is released.
+  \item For files, the same process runs over 64~KiB chunks as one GCM stream, and the decrypted file is written only after the tag has been verified.
+\end{enumerate}
+
+\subsubsection*{Question 2: What is the role of the public key cryptosystem module?}
+The RSA module solves the key distribution problem: it lets two users who have never shared a secret exchange one securely.
+\begin{enumerate}
+  \item Each user generates an RSA key pair (RSA-3072 by default, RSA-2048 allowed). The public key is published and the private key is kept secret, stored only as a password-protected PKCS\#8 file (scrypt and AES-256-GCM).
+  \item Anyone can encrypt a short message with the recipient's public key using RSA-OAEP with SHA-256. OAEP is randomised, so the same message encrypts differently every time. RSA can only encrypt short data (190 bytes for RSA-2048, 318 bytes for RSA-3072), so it is used for keys and not for whole messages.
+  \item Only the owner of the private key can decrypt. Any failure raises one generic error, so an attacker learns nothing from error messages.
+  \item In the integrated suite (hybrid encryption), RSA sends the AES-256 session key to the partner and AES-256-GCM then encrypts the data.
+  \item Users compare SHA-256 fingerprints of public keys in person or by phone to detect a swapped key (man-in-the-middle attack).
+\end{enumerate}
+
+\subsubsection*{Question 3: How does the hashing module ensure data integrity?}
+The module uses SHA-256 to give every message or file a short fixed-size fingerprint.
+\begin{enumerate}
+  \item The sender computes the SHA-256 hash of the message or file (files are read in 64~KiB chunks) and sends it with the data.
+  \item The receiver hashes what arrived and compares the result with the received hash. The comparison ignores case and whitespace, runs in constant time, and returns \texttt{False} for a malformed hash.
+  \item Because of the avalanche effect, changing even one bit gives a completely different hash. Because SHA-256 is collision resistant, a matching hash means the data is unchanged.
+  \item A bare hash only detects changes if the hash reaches the receiver unmodified, because an attacker who can change the message can also recompute its hash. The hash must therefore be sent over another channel or protected later by a signature or an HMAC. AES-GCM already authenticates its messages with a keyed tag.
+\end{enumerate}
+
+\subsection{Phase 2 Summary}
+Phase~2 has produced three independent cryptographic modules: AES-256-GCM for authenticated encryption of messages and files, RSA-OAEP with encrypted private key storage and key fingerprints for key exchange, and SHA-256 hashing for integrity checks. Together they support hybrid encryption: RSA protects the session key, AES protects the data and SHA-256 detects changes to messages and files. All 87 unit tests of the three modules pass. The demonstration screenshots of the public key and hashing modules (marked in the text) remain to be added.
+
+% ============================================================
+% 6. PHASE 3
+% ============================================================
+\section{Phase 3: Key Management and Authentication}
+
+Deliverables of this phase: the authentication module, the key management system (KMS), a shared SQLite database, GUI pages and unit tests. Both modules call \texttt{aes\_cipher} and \texttt{rsa\_cipher} and do not re-implement any primitive; the Phase~2 modules were not changed. The code is in three packages: \texttt{authentication/}, \texttt{key\_management/} and \texttt{database/}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.8cm and 0.6cm]
+  \node[mod,minimum width=4.6cm] (kms) {Key Management System};
+  \node[mod,right=1.4cm of kms,minimum width=4.6cm] (au) {Authentication Module};
+  \node[core,below=of kms,xshift=-0.4cm,minimum width=3.4cm] (aes) {\texttt{aes\_cipher}};
+  \node[core,right=0.5cm of aes,minimum width=3.4cm] (rsa) {\texttt{rsa\_cipher}};
+  \node[core,right=0.5cm of rsa,minimum width=3.0cm] (argon) {Argon2id};
+  \node[ext,below=of rsa,minimum width=11.8cm] (db) {SQLite: \texttt{users}, \texttt{session\_keys}, \texttt{key\_audit\_log}};
+  \draw[arr] (kms) -- node[above,font=\footnotesize] {session check} (au);
+  \draw[arr] (kms.south) -- ++(0,-0.3) -| (aes.north);
+  \draw[arr] (kms.south) -- ++(0,-0.3) -| (rsa.north);
+  \draw[arr] (au.south) -- ++(0,-0.3) -| (argon.north);
+  \draw[arr] (au.south) -- ++(0,-0.3) -| (rsa.north);
+  \draw[arr] (aes) -- (db.north -| aes);
+  \draw[arr] (argon) -- (db.north -| argon);
+\end{tikzpicture}
+\caption{Phase 3 modules and their dependencies. The KMS uses the authentication module for identity and access control; the reverse dependency does not exist.}
+\label{fig:p3arch}
+\end{figure}
+
+% ------------------------------------------------------------
+\subsection{Authentication Module}
+\textbf{Registration.} The username (3--32 characters, unique ignoring case) and password (8--1024 characters, not equal to the username) are validated. Two independent random 16-byte salts are generated. The stored password hash is $\mathrm{Argon2id}(\textit{password}, \textit{salt}_1)$. A new RSA-3072 key pair is generated; the private key is encrypted with AES-256-GCM under $K_{\mathrm{KEK}} = \mathrm{Argon2id}(\textit{password}, \textit{salt}_2)$, with the user ID as associated data. The row is written in one transaction, and the database's unique constraint rejects duplicate usernames.
+
+\textbf{Login and sessions.} The password is re-hashed and compared in constant time. An unknown username performs the same Argon2id work and returns the same error (``Invalid username or password''), so usernames cannot be discovered. After a correct password the private key is decrypted and checked against the stored public key, which detects corrupted or swapped key data. The user receives a \texttt{Session} with a random 256-bit token, the unlocked private key, a 30-minute idle timeout and an 8-hour limit. A session is valid only while registered in the session manager, so forged or copied sessions are rejected. Logout removes it and drops the private key.
+
+\textbf{Interface.} \texttt{register\_user}, \texttt{login\_user}, \texttt{logout\_user}, \texttt{verify\_password}, \texttt{is\_authenticated}, \texttt{get\_current\_user}, and \texttt{require\_authenticated} (the guard other modules call).
+
+\textbf{Design decisions.}
+\begin{itemize}
+  \item \textbf{Argon2id} \cite{rfc9106} with $t=3$, $m=64$~MiB, $p=4$ (RFC~9106). Being memory-hard, it makes GPU guessing expensive. Registration takes about 0.9~s and login about 0.1~s.
+  \item \textbf{The password hash is never an encryption key:} the hash and $K_{\mathrm{KEK}}$ use different salts and are independent.
+  \item \textbf{Limitation:} Python cannot reliably erase memory, so on logout the private key is dropped but not overwritten.
+\end{itemize}
+
+% ------------------------------------------------------------
+\subsection{Key Management System}
+\textbf{Generation.} Each session gets a fresh 256-bit key from \texttt{aes\_cipher.generate\_key()}, a random key ID, an owner, a recipient and an expiry time (default 1~hour, at most 7~days). \texttt{aes\_cipher} creates a fresh nonce for every message.
+
+\textbf{Distribution and storage.} The key is wrapped with RSA-OAEP-SHA-256 for the recipient and for the owner. The OAEP label $\texttt{SCS-KMS-v1}\,|\,\textit{key\_id}\,|\,\textit{owner}\,|\,\textit{recipient}\,|\,\texttt{AES-256-GCM}$ binds each wrapped key to its context, so a wrapped key moved to another record cannot be unwrapped. The database stores only the two wrapped copies and metadata (status, expiry, revocation details, rotation links), never a raw key. The recipient's public key must match the fingerprint registered with the user, and optionally a fingerprint confirmed in person.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small]
+  \node[ext,minimum width=2.2cm] (A) at (0,0) {Alice};
+  \node[ext,minimum width=2.2cm] (K) at (6,0) {KMS};
+  \node[ext,minimum width=2.2cm] (B) at (12,0) {Bob};
+  \draw[thick,dashed] (A.south) -- ++(0,-5.6);
+  \draw[thick,dashed] (K.south) -- ++(0,-5.6);
+  \draw[thick,dashed] (B.south) -- ++(0,-5.6);
+  \draw[arr] (0,-1.0) -- node[above,font=\footnotesize] {1. create session with Bob} (6,-1.0);
+  \node[align=center,font=\footnotesize,fill=white] at (6,-2.1) {2. verify Bob's key; new $K$;\\store $\mathrm{Enc}_{PK_B}(K)$, $\mathrm{Enc}_{PK_A}(K)$};
+  \draw[arr] (0,-3.3) -- node[above,font=\footnotesize] {3. package: metadata $\|$ $\mathrm{Enc}_{PK_B}(K)$} (12,-3.3);
+  \node[align=center,font=\footnotesize,fill=white] at (12,-4.2) {4. unwrap with\\private key};
+  \draw[arr] (0,-5.3) -- node[above,font=\footnotesize] {5. $\mathrm{AES\text{-}GCM}_K$(message)} (12,-5.3);
+\end{tikzpicture}
+\caption{Session key distribution from Alice to Bob.}
+\label{fig:kmsflow}
+\end{figure}
+
+\textbf{Lifecycle and access control.} An \emph{active} key can encrypt and decrypt. A \emph{rotated} or \emph{expired} key can only decrypt earlier messages. A \emph{revoked} key is refused for everything, and the time, user and reason are recorded. Rotation creates the new key and retires the old one in a single transaction. Only the owner and recipient may use or rotate a key. Either of them, or an administrator, may revoke it. Every operation requires a valid session, and every action and refused attempt goes to an audit log that contains no secrets.
+
+\textbf{Interface.} \texttt{generate\_session\_key}, \texttt{create\_session}, \texttt{distribute\_session\_key}, \texttt{receive\_session\_key}, \texttt{retrieve\_session\_key}, \texttt{rotate\_session\_key}, \texttt{revoke\_session\_key}, \texttt{check\_key\_status}, plus \texttt{encrypt\_message} / \texttt{decrypt\_message} through \texttt{aes\_cipher}.
+
+\textbf{GUI.} An \emph{Authentication} page (register, log in, current session, log out) and a \emph{Key Management} page (create, list, rotate and revoke keys; export and receive packages; encrypt and decrypt messages) were added. Raw keys are never displayed.
+
+\todo{Screenshots to be added: registration, login, creating a key for Bob, Bob decrypting Alice's message, a revoked key being refused.}
+
+\subsection{Deviations from the Phase 1 Design}\label{sec:p3deviations}
+\begin{itemize}
+  \item Argon2id instead of PBKDF2 (memory-hard; adds the \texttt{argon2-cffi} library).
+  \item One SQLite database instead of per-user keystore files; private keys are still encrypted under a password-derived key (FR-KM-2).
+  \item Registered public-key fingerprints serve as the trust store (FR-KM-5).
+  \item Session keys are AES-256 only, matching the block cipher module.
+  \item Account lockout (FR-AU-4), challenge--response (FR-AU-5) and HKDF (FR-KM-6) are left to Phase~4.
+\end{itemize}
+
+\subsection{Testing}
+Three new test files contain 61 tests, all passing. The tests use RSA-2048, light Argon2id parameters and a controllable clock for expiry and timeouts. Table~\ref{tab:p3tests} lists the required cases.
+
+\begin{table}[H]
+\centering
+\caption{Required Phase 3 test cases (all pass).}
+\label{tab:p3tests}
+\begin{tabular}{@{}p{7.0cm}p{7.0cm}@{}}
+\toprule
+\textbf{Authentication} (\texttt{test\_authentication.py}, 30) & \textbf{Key management} (\texttt{test\_key\_management.py}, 29)\\
+\midrule
+1. Successful registration (no secret stored in clear) & 1--2. Session key generation and 256-bit length\\
+2. Duplicate username (any letter case) & 3--4. RSA-OAEP wrapping and unwrapping\\
+3. Successful login & 5--6. Storage (no raw key) and retrieval\\
+4--5. Wrong password, unknown user (same error) & 7. Unauthorised retrieval by a third user\\
+6. Logout clears the session & 8--9. Expired and revoked keys refused\\
+7. Access without a valid session & 10. Atomic rotation; old messages still decrypt\\
+8--9. Private key encryption; wrong password & 11. Invalid or wrong RSA private key\\
+10. Persistence after reopening the database & 12. Complete Alice-to-Bob distribution\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Answers to the Phase 3 Questions}
+% NOTE: check the wording of these questions against the project specification.
+
+\subsubsection*{Question 1: How does the key management module generate, distribute and store keys securely?}
+Each session gets a fresh random AES-256 key. The key is distributed by wrapping it with the recipient's fingerprint-verified RSA public key using OAEP, with a label that binds it to the key ID, sender and recipient, so only the recipient can unwrap it. The database stores only wrapped copies and metadata. Expiry, rotation and revocation limit how long a key is used, access is restricted to the two participants with an authenticated session, and all actions are audited without logging secrets.
+
+\subsubsection*{Question 2: Which authentication method does the suite use, and how does it protect user credentials?}
+The suite uses password authentication. Only a random salt and an Argon2id hash are stored, and the hash is compared in constant time. Each user's RSA private key is encrypted with AES-256-GCM under a separate Argon2id-derived key and is unlocked only at login. Unknown users and wrong passwords cannot be told apart. A successful login yields a session with timeouts, which the KMS checks before every operation and which is destroyed on logout.
+
+\subsection{Phase 3 Summary}
+Phase~3 added password authentication with Argon2id and encrypted per-user private keys, and a KMS that generates, distributes, stores (wrapped only), rotates and revokes AES-256 session keys under access control. All 61 new tests pass.
+
+% ============================================================
+% 7. PHASE 4
+% ============================================================
+\section{Phase 4: Integration and Testing}
+
+Deliverables of this phase: the fully integrated suite (a server and a chat client that use every module), the test cases and the test results.
+
+\subsection{Integrated Architecture}
+A new \texttt{networking/} package adds the Internet Services Security module: \texttt{secure\_channel.py} (handshake and record layer), \texttt{server.py} (account directory, wrapped-key store and message relay) and \texttt{client.py} (client logic). A \emph{Secure Chat} page in the GUI is the integrated application. RSA-PSS signatures (FR-PK-3) were added to \texttt{rsa\_cipher.py}, and account lockout (FR-AU-4) to the authentication module.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.7cm and 1.2cm,font=\small]
+  \node[mod,minimum width=4.4cm,minimum height=2.6cm,align=center] (c) {\textbf{Client (Secure Chat)}\\[2pt]{\footnotesize private key unlocked locally}\\{\footnotesize session keys wrapped/unwrapped}\\{\footnotesize messages encrypted (AES-GCM)}};
+  \node[mod,right=2.6cm of c,minimum width=4.4cm,minimum height=2.6cm,align=center] (s) {\textbf{Server}\\[2pt]{\footnotesize accounts, Argon2id, lockout}\\{\footnotesize public-key directory}\\{\footnotesize wrapped keys, ciphertext relay}};
+  \node[ext,below=of s,minimum width=4.4cm] (db) {SQLite (no secrets in clear)};
+  \draw[arr,<->] (c) -- node[above,font=\footnotesize,align=center] {secure channel\\(TCP)} (s);
+  \draw[arr] (s) -- (db);
+\end{tikzpicture}
+\caption{Integrated suite. The server never holds a private key, a session key or a plaintext message.}
+\label{fig:p4arch}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Where each module is used in the integrated suite.}
+\label{tab:integration}
+\begin{tabular}{@{}p{3.2cm}p{10.8cm}@{}}
+\toprule
+\textbf{Module} & \textbf{Use}\\
+\midrule
+AES-256-GCM & Channel records; end-to-end chat messages and files; protection of private keys\\
+RSA & PSS: server authentication and user challenge--response; OAEP: pre-master secret and session-key wrapping; fingerprints: server pinning and recipient verification\\
+SHA-256 & Handshake transcript hash, HKDF, key fingerprints\\
+Key management & Session keys created and wrapped on the client; server stores wrapped keys and enforces expiry, rotation, revocation and access control\\
+Authentication & Registration, Argon2id password check, lockout and sessions on the server; private key decrypted only on the client\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Secure Channel}
+The channel implements the protocol of Figure~\ref{fig:handshake} with one change: the client is authenticated inside the channel at login instead of in the handshake, so one connection can serve registration and login.
+\begin{enumerate}
+  \item The client and the server exchange fresh 32-byte nonces. The server sends its public key and signs the hash of both hello messages with RSA-PSS. The client checks the key against a pinned SHA-256 fingerprint (trust on first use in the GUI).
+  \item The client sends a random pre-master secret encrypted with RSA-OAEP. Both sides derive one AES-256 key per direction with HKDF-SHA-256 over the nonces and the transcript hash, and exchange \emph{Finished} messages.
+  \item Every record is \texttt{seq $\|$ nonce $\|$ ciphertext $\|$ tag}. The direction, sequence number and length are authenticated as AAD. A wrong sequence number or tag closes the connection.
+\end{enumerate}
+
+\subsection{Registration, Login and Messaging}
+\begin{itemize}
+  \item \textbf{Registration:} the client generates the RSA key pair, encrypts the private key under its Argon2id-derived key, and sends only the public key and the encrypted private key. It proves possession of the private key by signing the transcript.
+  \item \textbf{Login:} the server checks the password (Argon2id, lockout after 5 failures for 5 minutes) and returns the encrypted private key with a random challenge. The client decrypts its key locally and signs the challenge with the transcript (RSA-PSS). Only then is a session opened.
+  \item \textbf{Messaging:} the sender creates the session key and wraps it with OAEP for both participants. Messages and files (up to 8~MiB) are encrypted with AES-256-GCM. The AAD contains the key ID, sender, recipient and a random message ID, so the server cannot read, alter, redirect or replay them. Receivers poll the server every 2~seconds.
+\end{itemize}
+
+\textbf{Running the suite.} Start the server with \texttt{python -m networking.server}; it prints its key fingerprint. Then start \texttt{python main.py} once per user, open \emph{Secure Chat}, connect, confirm the fingerprint, register, log in, start a session with the other user and chat.
+
+\todo{Screenshots to be added: server console with fingerprint, first-connection fingerprint dialog, two clients chatting, a file transfer, a revoked key being refused.}
+
+\subsection{Deviations and Limitations}
+\begin{itemize}
+  \item Client authentication happens at login (challenge--response) rather than in the handshake itself.
+  \item No forward secrecy: the pre-master secret is encrypted with the server's long-term key (as noted in Phase~1).
+  \item The server sees the password during login (inside the encrypted channel) and is trusted not to record it.
+  \item Messages are fetched by polling instead of being pushed.
+  \item HMAC-SHA-256 (FR-HS-2) was not needed: all integrity protection uses GCM tags and PSS signatures.
+\end{itemize}
+
+\subsection{Testing}
+The project has 215 automated tests (\texttt{pytest}), all passing. Table~\ref{tab:testtypes} groups them by type and Table~\ref{tab:perf} shows the measured performance.
+
+\begin{table}[H]
+\centering
+\caption{Test types and results.}
+\label{tab:testtypes}
+\begin{tabular}{@{}p{2.8cm}p{1.1cm}p{10.1cm}@{}}
+\toprule
+\textbf{Type} & \textbf{Tests} & \textbf{What is checked (all pass)}\\
+\midrule
+Unit & 158 & Each module alone: AES, RSA (OAEP and PSS), SHA-256, authentication, lockout, KMS\\
+Secure channel & 17 & Handshake, pinned server key, impostor server, forged signature; replayed, reordered, dropped, modified and reflected records; oversized frames\\
+Integration & 22 & Real server and clients over TCP: registration, login, logout, lockout, Alice-to-Bob chat, file transfer, rotation, revocation, expiry, five concurrent clients\\
+Security (in the above) & -- & Requests without login; forged login proof; registration without proof of possession; third user denied; tampered, redirected and replayed messages detected; no password, private key or session key stored on the server\\
+Performance & 2 & NFR-3 and operation times (Table~\ref{tab:perf})\\
+GUI & 16 & Every page driven without user input, including two chat windows exchanging a message through a server\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Measured performance on the development laptop.}
+\label{tab:perf}
+\begin{tabular}{@{}p{8cm}p{4cm}@{}}
+\toprule
+\textbf{Operation} & \textbf{Time}\\
+\midrule
+Encrypt / decrypt a 100~MB file (NFR-3: under 30~s) & 0.29~s / 0.27~s\\
+RSA-3072 key generation & 0.64~s\\
+Argon2id password hash ($t=3$, 64~MiB, $p=4$) & 0.05~s\\
+RSA-OAEP wrap / unwrap of a session key & 0.8~ms / 3.0~ms\\
+RSA-PSS signature & 2.3~ms\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Answers to the Phase 4 Questions}
+
+\subsubsection*{Question 1: How are the different modules integrated into the Secure Communication Suite?}
+The suite is a client/server application (Figure~\ref{fig:p4arch}, Table~\ref{tab:integration}). The secure channel combines RSA (server authentication and key exchange), SHA-256 and HKDF (key derivation) and AES-GCM (records). On top of it, the authentication module runs on the server for accounts and passwords, while each user's private key is unlocked only on the client. The KMS is split between the two: clients generate and wrap session keys, and the server stores them and enforces their lifecycle and access rules. Chat messages and files are then encrypted end to end with the block cipher module.
+
+\subsubsection*{Question 2: What types of tests were conducted on the suite?}
+Unit tests for every module; tests of the secure channel against active attacks; integration tests with a real server and several clients over TCP; security tests (tampering, replay, impersonation, unauthorised access, secrets at rest); performance tests against NFR-3; GUI tests of every page; and the whole suite re-run as regression tests after each change. All 215 tests pass (Table~\ref{tab:testtypes}).
+
+\subsubsection*{Question 3: How does the suite secure internet services?}
+\begin{itemize}
+  \item \textbf{Confidentiality:} all traffic is encrypted in the channel, and messages and files are additionally encrypted end to end, so neither the network nor the server can read them.
+  \item \textbf{Integrity and replay protection:} GCM tags and authenticated sequence numbers in the channel, and authenticated message IDs end to end.
+  \item \textbf{Authentication:} the server proves its identity with a signature checked against a pinned fingerprint. Users prove theirs with a password (Argon2id, lockout) and a signature from their private key.
+  \item \textbf{Key management:} fresh session keys per conversation, wrapped with OAEP, with expiry, rotation and revocation.
+  \item \textbf{Data at rest:} the server stores only password hashes, encrypted private keys, wrapped keys and ciphertext.
+\end{itemize}
+
+\subsection{Phase 4 Summary}
+Phase~4 integrated all modules into a client/server secure messaging suite with end-to-end encryption, added the secure channel, RSA-PSS and account lockout, and verified the result with 215 automated tests, all passing.
+
+% ============================================================
+% FUTURE PHASES (to be added)
+% ============================================================
+% \section{Results, Analysis and Conclusions}
+
+% ============================================================
+% REFERENCES
+% ============================================================
+\begin{thebibliography}{99}
+\bibitem{fips197} National Institute of Standards and Technology, \emph{FIPS PUB 197: Advanced Encryption Standard (AES)}, 2001.
+\bibitem{sp80038d} M.~Dworkin, \emph{NIST SP 800-38D: Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC}, 2007.
+\bibitem{rsa78} R.~L. Rivest, A.~Shamir, and L.~Adleman, ``A method for obtaining digital signatures and public-key cryptosystems,'' \emph{Communications of the ACM}, 21(2), 1978.
+\bibitem{rfc8017} K.~Moriarty et al., \emph{RFC 8017: PKCS \#1: RSA Cryptography Specifications Version 2.2}, IETF, 2016.
+\bibitem{fips180} National Institute of Standards and Technology, \emph{FIPS PUB 180-4: Secure Hash Standard (SHS)}, 2015.
+\bibitem{rfc2104} H.~Krawczyk, M.~Bellare, and R.~Canetti, \emph{RFC 2104: HMAC: Keyed-Hashing for Message Authentication}, IETF, 1997.
+\bibitem{sp800132} M.~S. Turan et al., \emph{NIST SP 800-132: Recommendation for Password-Based Key Derivation}, 2010.
+\bibitem{rfc5869} H.~Krawczyk and P.~Eronen, \emph{RFC 5869: HMAC-based Extract-and-Expand Key Derivation Function (HKDF)}, IETF, 2010.
+\bibitem{sp80057} E.~Barker, \emph{NIST SP 800-57 Part 1: Recommendation for Key Management}, NIST.
+\bibitem{rfc8446} E.~Rescorla, \emph{RFC 8446: The Transport Layer Security (TLS) Protocol Version 1.3}, IETF, 2018.
+\bibitem{rfc9106} A.~Biryukov, D.~Dinu, D.~Khovratovich, and S.~Josefsson, \emph{RFC 9106: Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications}, IETF, 2021.
+\bibitem{stallings} W.~Stallings, \emph{Cryptography and Network Security: Principles and Practice}, Pearson.
+\end{thebibliography}
+
+\end{document}

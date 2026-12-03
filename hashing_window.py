@@ -1,10 +1,4 @@
-"""CustomTkinter panel for the SHA-256 hashing module.
-
-``HashFrame`` is a self-contained CTkFrame registered in main.py, with three tabs:
-hash a message, verify a received message against its original hash, and hash
-a file. File hashing runs in a background thread and reports progress through a
-queue that the GUI polls with ``after()``.
-"""
+"""CustomTkinter panel for the SHA-256 hashing module."""
 
 from __future__ import annotations
 
@@ -46,7 +40,6 @@ class HashFrame(ctk.CTkFrame):
                                    text_color=INFO_COLOR, anchor="w", wraplength=820, justify="left")
         self.status.grid(row=2, column=0, sticky="ew", padx=4, pady=(8, 0))
 
-    # ------------------------------------------------------------ hash message
     def _build_message_tab(self, tab) -> None:
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(1, weight=1)
@@ -72,7 +65,6 @@ class HashFrame(ctk.CTkFrame):
         self._set_status(f"Hashed {len(message.encode('utf-8'))} bytes. Send this hash with the message "
                          "so the receiver can check it.", OK_COLOR)
 
-    # ----------------------------------------------------------------- verify
     def _build_verify_tab(self, tab) -> None:
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(1, weight=1)
@@ -114,7 +106,6 @@ class HashFrame(ctk.CTkFrame):
             self._set_status("The hashes differ (or the original hash is not 64 hex characters). "
                              "Do not trust this message.", ERR_COLOR)
 
-    # ------------------------------------------------------------------- file
     def _build_file_tab(self, tab) -> None:
         tab.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(tab, text="Files are read in 64 KiB chunks, so large files never load fully into memory.",
@@ -210,7 +201,6 @@ class HashFrame(ctk.CTkFrame):
         else:
             self._set_status("✗ MISMATCH: the file differs from the expected hash. Do not trust it.", ERR_COLOR)
 
-    # ------------------------------------------------------------------ helpers
     def _copy(self, text: str, what: str) -> None:
         if not text:
             return self._set_status(f"{what} is empty.", ERR_COLOR)

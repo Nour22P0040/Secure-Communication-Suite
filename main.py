@@ -1,18 +1,15 @@
-"""Secure Communication Suite: application entry point.
-
-Run with:  python main.py
-
-The window has a sidebar and a content area. Each module is one CTkFrame added
-to ``PAGES``. Phase 2 has the three cryptographic modules (AES, RSA, SHA-256);
-later modules (key management, authentication, chat) are added the same way.
-"""
+"""Secure Communication Suite: application entry point."""
 
 from __future__ import annotations
 
 import customtkinter as ctk
 
 from aes_window import AESFrame
+from app_context import AppContext
+from auth_window import AuthFrame
+from chat_window import ChatFrame
 from hashing_window import HashFrame
+from kms_window import KMSFrame
 from rsa_window import RSAFrame
 
 APP_TITLE = "Secure Communication Suite"
@@ -22,6 +19,9 @@ PAGES = [
     ("AES-256-GCM", AESFrame),
     ("RSA-OAEP", RSAFrame),
     ("SHA-256", HashFrame),
+    ("Authentication", AuthFrame),
+    ("Key Management", KMSFrame),
+    ("Secure Chat", ChatFrame),
 ]
 
 
@@ -47,10 +47,11 @@ class App(ctk.CTk):
         content.grid_columnconfigure(0, weight=1)
         content.grid_rowconfigure(0, weight=1)
 
+        self.context = AppContext()
         self.frames: dict[str, ctk.CTkFrame] = {}
         self.nav_buttons: dict[str, ctk.CTkButton] = {}
         for i, (label, cls) in enumerate(PAGES):
-            frame = cls(content)
+            frame = cls(content, context=self.context) if getattr(cls, "needs_context", False) else cls(content)
             frame.grid(row=0, column=0, sticky="nsew")
             self.frames[label] = frame
             btn = ctk.CTkButton(sidebar, text=label, anchor="w", height=36,

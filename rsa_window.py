@@ -1,15 +1,4 @@
-"""CustomTkinter panel for the RSA-OAEP module.
-
-``RSAFrame`` is a self-contained CTkFrame registered in main.py. One key is
-loaded at a time:
-
-* a key pair (generated, or an imported private key): can encrypt and decrypt;
-* a public key only (for example a partner's, imported from a .pem file): can
-  encrypt for that partner, cannot decrypt.
-
-Key generation runs in a background thread; Tk widgets are touched only on the
-GUI thread (the result is passed back through a queue polled with ``after()``).
-"""
+"""CustomTkinter panel for the RSA-OAEP module."""
 
 from __future__ import annotations
 
@@ -74,7 +63,6 @@ class RSAFrame(ctk.CTkFrame):
         self.status.grid(row=3, column=0, sticky="ew", padx=4, pady=(8, 0))
         self._refresh_key_state()
 
-    # ------------------------------------------------------------------ key bar
     def _build_key_bar(self) -> ctk.CTkFrame:
         bar = ctk.CTkFrame(self)
         bar.grid_columnconfigure(6, weight=1)
@@ -160,7 +148,6 @@ class RSAFrame(ctk.CTkFrame):
         self._set_status(f"New RSA-{key.size_in_bits()} key pair generated. Share the public key; "
                          "export the private key with a passphrase to keep it.", OK_COLOR)
 
-    # ----------------------------------------------------------- import/export
     def _import_dialog(self) -> None:
         path = filedialog.askopenfilename(title="Import RSA key", filetypes=PEM_TYPES)
         if path:
@@ -206,7 +193,6 @@ class RSAFrame(ctk.CTkFrame):
         what = "Password-protected private key" if private else "Public key"
         self._set_status(f"{what} saved to {path}", OK_COLOR)
 
-    # ------------------------------------------------------- encrypt / decrypt
     def _build_crypto_tab(self, tab) -> None:
         tab.grid_columnconfigure((0, 1), weight=1, uniform="col")
         tab.grid_rowconfigure(1, weight=1)
@@ -293,7 +279,6 @@ class RSAFrame(ctk.CTkFrame):
         self._update_counter()
         self._set_status("Cleared.", INFO_COLOR)
 
-    # ------------------------------------------------------------- share tab
     def _build_share_tab(self, tab) -> None:
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(1, weight=1)
@@ -310,7 +295,6 @@ class RSAFrame(ctk.CTkFrame):
         self.fp_label.grid(row=0, column=0, sticky="w")
         ctk.CTkButton(bottom, text="Copy public key", width=130, command=self._copy_public_key).grid(row=0, column=1)
 
-    # ------------------------------------------------------------------ helpers
     def _copy_public_key(self) -> None:
         self._copy(get_text(self.pub_box), "Public key")
 

@@ -1,3 +1,4 @@
 pycryptodome>=3.20
 customtkinter>=5.2
 pytest>=8.0
+argon2-cffi>=23.1
