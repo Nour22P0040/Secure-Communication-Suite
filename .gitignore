@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 *.scs
 .scs-*.tmp
+*.db
+*.db-journal
+server_key.pem

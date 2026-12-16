@@ -1,4 +1,4 @@
-"""GUI smoke test: drives AESFrame without user input. Skipped if no display."""
+"""GUI smoke test: drives AESFrame without user input."""
 
 import tkinter as tk
 import unittest

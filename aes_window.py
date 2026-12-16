@@ -1,12 +1,4 @@
-"""CustomTkinter panel for the AES-256-GCM module.
-
-``AESFrame`` is a self-contained CTkFrame. main.py places it in the app window,
-and later modules (keys, chat, security info) are added the same way.
-
-Threading rule: Tk widgets are touched only on the GUI thread. File jobs run in
-a background thread and report progress through a queue that the GUI polls with
-``after()``.
-"""
+"""CustomTkinter panel for the AES-256-GCM module."""
 
 from __future__ import annotations
 
@@ -66,7 +58,6 @@ class AESFrame(ctk.CTkFrame):
                                    text_color=INFO_COLOR, anchor="w")
         self.status.grid(row=3, column=0, sticky="ew", padx=4, pady=(8, 0))
 
-    # ------------------------------------------------------------------ key bar
     def _build_key_bar(self) -> ctk.CTkFrame:
         bar = ctk.CTkFrame(self)
         bar.grid_columnconfigure(1, weight=1)
@@ -116,13 +107,12 @@ class AESFrame(ctk.CTkFrame):
             self.key_badge.configure(text="✗ invalid", text_color=ERR_COLOR)
 
     def _read_key(self) -> bytes:
-        """Parse the key field. Raises ValueError with a safe message."""
+        """Parse the key field."""
         try:
             return validate_key(b64decode(self.key_entry.get().strip()))
         except ValueError:
             raise ValueError(f"Key must be {KEY_SIZE} bytes, Base64-encoded (44 characters).") from None
 
-    # ---------------------------------------------------------------- text tab
     def _build_text_tab(self, tab) -> None:
         tab.grid_columnconfigure((0, 1), weight=1, uniform="col")
         tab.grid_rowconfigure(1, weight=1)
@@ -219,7 +209,6 @@ class AESFrame(ctk.CTkFrame):
             entry.delete(0, "end")
         self._set_status("Cleared.", INFO_COLOR)
 
-    # ---------------------------------------------------------------- file tab
     def _build_file_tab(self, tab) -> None:
         tab.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(tab, text="Files are processed in 64 KiB chunks, so large files never load fully into memory.\n"
@@ -340,7 +329,6 @@ class AESFrame(ctk.CTkFrame):
         self.enc_file_btn.configure(state=state)
         self.dec_file_btn.configure(state=state)
 
-    # ------------------------------------------------------------------ helpers
     def _set_status(self, text: str, color=INFO_COLOR) -> None:
         self.status.configure(text=text, text_color=color)
 

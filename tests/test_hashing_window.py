@@ -1,4 +1,4 @@
-"""GUI smoke test: drives HashFrame without user input. Skipped if no display."""
+"""GUI smoke test: drives HashFrame without user input."""
 
 import tempfile
 import time

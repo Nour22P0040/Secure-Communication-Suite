@@ -16,7 +16,9 @@ from rsa_cipher import (
     import_key,
     max_plaintext_size,
     public_key_fingerprint,
+    sign_message,
     validate_key,
+    verify_signature,
 )
 
 PASS = "correct horse battery"
@@ -198,6 +200,29 @@ class TestFingerprint(RSATestCase):
         self.assertEqual(len(fp.replace(":", "")), 64)
         self.assertEqual(public_key_fingerprint(self.bob, short=True), fp[:19])
         self.assertNotEqual(fp, public_key_fingerprint(self.alice))
+
+
+class TestSignatures(RSATestCase):
+    def test_sign_and_verify(self):
+        sig = sign_message(self.bob, "handshake transcript")
+        self.assertEqual(len(sig), self.bob.size_in_bytes())
+        self.assertTrue(verify_signature(self.bob_pub, "handshake transcript", sig))
+        self.assertTrue(verify_signature(self.bob, b"handshake transcript", sig))  # private key: public part used
+
+    def test_pss_is_randomised(self):
+        self.assertNotEqual(sign_message(self.alice, b"m"), sign_message(self.alice, b"m"))
+
+    def test_rejects_wrong_message_key_or_signature(self):
+        sig = sign_message(self.bob, b"message")
+        self.assertFalse(verify_signature(self.bob_pub, b"messagE", sig))
+        self.assertFalse(verify_signature(self.alice_pub, b"message", sig))
+        self.assertFalse(verify_signature(self.bob_pub, b"message", flip(sig)))
+        self.assertFalse(verify_signature(self.bob_pub, b"message", sig[:-1]))
+        self.assertFalse(verify_signature(self.bob_pub, b"message", b""))
+
+    def test_needs_private_key_to_sign(self):
+        with self.assertRaises(InvalidRSAKeyError):
+            sign_message(self.bob_pub, b"message")
 
 
 if __name__ == "__main__":
