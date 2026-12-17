@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 from pathlib import Path
-from typing import Callable, Optional, Union
+from typing import BinaryIO, Callable, Optional, Union
 
 from aes_cipher import (
     NONCE_SIZE,
@@ -23,6 +24,7 @@ __all__ = [
     "DEFAULT_CHUNK_SIZE",
     "MAX_PLAINTEXT_SIZE",
     "encrypt_file",
+    "encrypt_data",
     "decrypt_file",
 ]
 
@@ -86,7 +88,17 @@ def encrypt_file(
     total = src.stat().st_size
     if total > MAX_PLAINTEXT_SIZE:
         raise ValueError("File too large for a single AES-GCM stream (~64 GiB max)")
+    with open(src, "rb") as f:
+        _encrypt_stream(key, f, total, dst, chunk_size, progress)
 
+
+def encrypt_data(key: bytes, data: bytes, output_path: PathLike) -> None:
+    """Like :func:`encrypt_file` for content in memory: the plaintext never touches the disk."""
+    _encrypt_stream(validate_key(key), io.BytesIO(data), len(data), Path(output_path), DEFAULT_CHUNK_SIZE, None)
+
+
+def _encrypt_stream(key: bytes, source: BinaryIO, total: int, dst: Path, chunk_size: int,
+                    progress: Optional[ProgressCallback]) -> None:
     cipher = new_gcm_cipher(key)  # fresh random nonce for this file
     header = MAGIC + bytes([VERSION]) + cipher.nonce
     cipher.update(header)
@@ -94,12 +106,11 @@ def encrypt_file(
     def writer(out) -> None:
         out.write(header)
         done = 0
-        with open(src, "rb") as f:
-            while chunk := f.read(chunk_size):
-                out.write(cipher.encrypt(chunk))
-                done += len(chunk)
-                if progress:
-                    progress(done, total)
+        while chunk := source.read(chunk_size):
+            out.write(cipher.encrypt(chunk))
+            done += len(chunk)
+            if progress:
+                progress(done, total)
         out.write(cipher.digest())
         if progress and total == 0:
             progress(0, 0)

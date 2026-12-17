@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional, Union
 
-from database.models import SCHEMA, SCHEMA_VERSION
+from database.models import ADDED_COLUMNS, SCHEMA, SCHEMA_VERSION
 
 __all__ = ["DEFAULT_DB_PATH", "Database", "utc_now", "to_iso", "from_iso"]
 
@@ -36,6 +36,9 @@ class Database:
         conn = self.connect()
         try:
             conn.executescript(SCHEMA)  # idempotent: CREATE ... IF NOT EXISTS
+            for table, column, kind in ADDED_COLUMNS:
+                if column not in {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         finally:
             conn.close()

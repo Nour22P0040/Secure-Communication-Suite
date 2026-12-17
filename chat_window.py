@@ -1,428 +1,463 @@
-"""CustomTkinter page for the integrated client: connect, log in, manage session keys, chat and send files."""
+"""Chats page: the list of conversations and the open conversation.
+
+Each message is hashed (SHA-256), signed (RSA-PSS) and encrypted (AES-256-GCM) by networking.client with a
+session key that the key-management module created and wrapped with RSA-OAEP.
+"""
 
 from __future__ import annotations
 
-import queue
-import threading
-from datetime import datetime, timedelta
+import tkinter as tk
+from datetime import datetime, timezone
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Callable, Optional
+from typing import Optional
 
 import customtkinter as ctk
 
-from gui_common import ERR_COLOR, INFO_COLOR, MONO, OK_COLOR, SECONDARY_BTN, bold_label, set_entry
-from networking.client import DEFAULT_PORT, ChatMessage, KnownServers, SecureClient, SuiteClient
+from app_context import AppContext
+from gui_common import (
+    ACCENT, ACCENT_HOVER, BG, DANGER_BTN, ERR_COLOR, INFO_COLOR, LINE, LINK, MONO, MUTED, OK_COLOR,
+    SECONDARY_BTN, SURFACE, SURFACE_HOVER, TEXT, avatar, bold_label, circle, fmt_size, on_click, short_time,
+)
+from aes_cipher import DecryptionError
+from file_encryption import NotEncryptedFileError
+from key_management import KMSError
+from networking.client import ChatMessage
 
-LIFETIMES = {"1 hour": timedelta(hours=1), "24 hours": timedelta(hours=24), "7 days": timedelta(days=7)}
-POLL_MS = 2000
-NO_KEYS = "(no sessions)"
+POLL_MS = 500  # how often new messages are fetched
+SHOWN_MESSAGES = 50  # drawn when a conversation opens; older ones on request
+MAX_RECEIPTS = 100
+TICKS = {"sent": "✓", "delivered": "✓✓", "read": "✓✓ read"}
+ENCRYPTED_SUFFIX = ".scs"
+ENCRYPTED_TYPES = [("Encrypted files", "*.scs"), ("All files", "*.*")]
+_OLDEST = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def preview(m: ChatMessage) -> str:
+    text = f"File: {m.file_name}" if m.kind == "file" else m.text
+    text = " ".join(("You: " + text if m.outgoing else text).split())
+    return text if len(text) <= 70 else text[:69] + "…"
 
 
 class ChatFrame(ctk.CTkFrame):
-    def __init__(self, master, known_servers: Optional[KnownServers] = None, **kwargs) -> None:
-        super().__init__(master, fg_color="transparent", **kwargs)
-        self.known = known_servers or KnownServers()
-        self.client: Optional[SuiteClient] = None
-        self.mono = ctk.CTkFont(family=MONO, size=12)
-        self._jobs: "queue.Queue" = queue.Queue()
-        self._results: "queue.Queue" = queue.Queue()
-        self.pending = 0
-        self._fetching = False
-        self._keys: dict[str, dict] = {}
-        self._files: dict[str, bytes] = {}
-        threading.Thread(target=self._worker, name="chat-worker", daemon=True).start()
+    def __init__(self, master, context: AppContext, **kwargs) -> None:
+        super().__init__(master, fg_color=BG, corner_radius=0, **kwargs)
+        self.ctx = context
+        self.client = context.client
+        self.messages: dict[str, list[ChatMessage]] = {}  # user ID -> conversation
+        self.names: dict[str, str] = {}
+        self.unread: dict[str, int] = {}
+        self.open_peer: Optional[str] = None
+        self._bubbles: dict[str, ctk.CTkLabel] = {}  # message ID -> time/tick label
+        self._fetching = True  # until the history is loaded
 
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(3, weight=1)
-        ctk.CTkLabel(self, text="Secure Chat", font=ctk.CTkFont(size=22, weight="bold")).grid(
-            row=0, column=0, sticky="w", padx=4, pady=(0, 8))
-        self._build_connection().grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        self._build_account().grid(row=2, column=0, sticky="ew", pady=(0, 8))
-        self._build_main().grid(row=3, column=0, sticky="nsew")
-        self.status = ctk.CTkLabel(self, text="Connect to a server to begin.", text_color=INFO_COLOR,
-                                   anchor="w", wraplength=820, justify="left")
-        self.status.grid(row=4, column=0, sticky="ew", padx=4, pady=(8, 0))
-        self._refresh_state()
-        self.after(100, self._drain)
-        self.after(POLL_MS, self._poll_messages)
+        self.grid_rowconfigure(0, weight=1)
+        self.list_view = self._build_list()
+        self.chat_view = self._build_chat()
+        self.list_view.grid(row=0, column=0, sticky="nsew")
+        self.status = ctk.CTkLabel(self, text="Loading your messages…", text_color=INFO_COLOR, anchor="w",
+                                   wraplength=820, justify="left")
+        self.status.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        context.submit(self.client.load_history, self._history_loaded, self._fetch_failed)
+        self._after = self.after(POLL_MS, self._poll)
 
-    def _build_connection(self) -> ctk.CTkFrame:
-        bar = ctk.CTkFrame(self)
-        bar.grid_columnconfigure(5, weight=1)
-        ctk.CTkLabel(bar, text="Server").grid(row=0, column=0, padx=(14, 6), pady=10)
-        self.host_entry = ctk.CTkEntry(bar, width=130)
-        self.host_entry.insert(0, "127.0.0.1")
-        self.host_entry.grid(row=0, column=1, pady=10)
-        self.port_entry = ctk.CTkEntry(bar, width=70)
-        self.port_entry.insert(0, str(DEFAULT_PORT))
-        self.port_entry.grid(row=0, column=2, padx=6, pady=10)
-        ctk.CTkLabel(bar, text="Fingerprint").grid(row=0, column=3, padx=(8, 6), pady=10)
-        self.fp_entry = ctk.CTkEntry(bar, font=self.mono, placeholder_text="pinned server key (empty: ask on connect)")
-        self.fp_entry.grid(row=0, column=4, columnspan=2, sticky="ew", pady=10)
-        self.connect_btn = ctk.CTkButton(bar, text="Connect", width=90, command=self._connect)
-        self.connect_btn.grid(row=0, column=6, padx=(8, 4), pady=10)
-        self.disconnect_btn = ctk.CTkButton(bar, text="Disconnect", width=90, command=self._disconnect,
-                                            **SECONDARY_BTN)
-        self.disconnect_btn.grid(row=0, column=7, padx=(4, 14), pady=10)
-        self._load_pinned()
-        return bar
+    # --- list of conversations -------------------------------------------------
 
-    def _build_account(self) -> ctk.CTkFrame:
-        bar = ctk.CTkFrame(self)
-        bar.grid_columnconfigure(5, weight=1)
-        ctk.CTkLabel(bar, text="Username").grid(row=0, column=0, padx=(14, 6), pady=10)
-        self.user_entry = ctk.CTkEntry(bar, width=140)
-        self.user_entry.grid(row=0, column=1, pady=10)
-        ctk.CTkLabel(bar, text="Password").grid(row=0, column=2, padx=(10, 6), pady=10)
-        self.pass_entry = ctk.CTkEntry(bar, width=160, show="•")
-        self.pass_entry.grid(row=0, column=3, pady=10)
-        self.pass_entry.bind("<Return>", lambda _e: self._login())
-        self.account_label = ctk.CTkLabel(bar, text="", anchor="w")
-        self.account_label.grid(row=0, column=5, sticky="ew", padx=10)
-        self.register_btn = ctk.CTkButton(bar, text="Register", width=90, command=self._do_register, **SECONDARY_BTN)
-        self.register_btn.grid(row=0, column=6, padx=4, pady=10)
-        self.login_btn = ctk.CTkButton(bar, text="Log in", width=80, command=self._login)
-        self.login_btn.grid(row=0, column=7, padx=4, pady=10)
-        self.logout_btn = ctk.CTkButton(bar, text="Log out", width=80, command=self._logout, **SECONDARY_BTN)
-        self.logout_btn.grid(row=0, column=8, padx=(4, 14), pady=10)
-        return bar
+    def _build_list(self) -> ctk.CTkFrame:
+        view = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
+        view.grid_columnconfigure(0, weight=1)
+        view.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(view, text="Chats", font=ctk.CTkFont(size=24, weight="bold")).grid(row=0, column=0, sticky="w")
+        self.new_entry = ctk.CTkEntry(view, placeholder_text="Username to chat with", width=200, height=34)
+        self.new_entry.grid(row=0, column=1, padx=8)
+        self.new_entry.bind("<Return>", lambda _e: self.start_chat())
+        ctk.CTkButton(view, text="+ New chat", width=100, height=34, command=self.start_chat).grid(row=0, column=2)
+        ctk.CTkButton(view, text="Open encrypted file…", width=150, height=34, command=self._choose_encrypted,
+                      **SECONDARY_BTN).grid(row=0, column=3, padx=(8, 0))
+        self.rows = ctk.CTkScrollableFrame(view, fg_color=BG, corner_radius=0)
+        self.rows.grid(row=1, column=0, columnspan=4, sticky="nsew", pady=(12, 0))
+        self.rows.grid_columnconfigure(0, weight=1)
+        return view
 
-    def _build_main(self) -> ctk.CTkFrame:
-        main = ctk.CTkFrame(self, fg_color="transparent")
-        main.grid_columnconfigure(1, weight=1)
-        main.grid_rowconfigure(0, weight=1)
+    def _draw_list(self) -> None:
+        for child in self.rows.winfo_children():
+            child.destroy()
+        order = sorted(self.messages, key=lambda p: self.messages[p][-1].created_at or _OLDEST, reverse=True)
+        if not order:
+            ctk.CTkLabel(self.rows, text="No conversations yet.\nType a username above to start one.",
+                         text_color=MUTED).grid(row=0, column=0, pady=80)
+        for i, peer_id in enumerate(order):
+            self._draw_row(peer_id).grid(row=2 * i, column=0, sticky="ew")
+            tk.Frame(self.rows, height=1, bg=LINE).grid(
+                row=2 * i + 1, column=0, sticky="ew", padx=(66, 0))
 
-        side = ctk.CTkFrame(main, width=300)
-        side.grid(row=0, column=0, sticky="nsw", padx=(0, 8))
-        side.grid_columnconfigure(0, weight=1)
-        bold_label(side, "New session").grid(row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(10, 4))
-        self.recipient_entry = ctk.CTkEntry(side, placeholder_text="recipient username")
-        self.recipient_entry.grid(row=1, column=0, columnspan=2, sticky="ew", padx=12, pady=3)
-        self.peer_fp_entry = ctk.CTkEntry(side, placeholder_text="recipient fingerprint (optional)")
-        self.peer_fp_entry.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=3)
-        self.lifetime_menu = ctk.CTkOptionMenu(side, values=list(LIFETIMES), width=110)
-        self.lifetime_menu.set("1 hour")
-        self.lifetime_menu.grid(row=3, column=0, sticky="w", padx=12, pady=3)
-        self.start_btn = ctk.CTkButton(side, text="Start", width=80, command=self._start_session)
-        self.start_btn.grid(row=3, column=1, sticky="e", padx=12, pady=3)
+    def _draw_row(self, peer_id: str) -> ctk.CTkFrame:
+        name, last, unread = self.names[peer_id], self.messages[peer_id][-1], self.unread.get(peer_id, 0)
+        row = ctk.CTkFrame(self.rows, fg_color=BG, corner_radius=0)
+        row.grid_columnconfigure(1, weight=1)
+        avatar(row, name).grid(row=0, column=0, rowspan=2, padx=(6, 14), pady=12)
+        ctk.CTkLabel(row, text=name, anchor="w", font=ctk.CTkFont(size=15, weight="bold")).grid(
+            row=0, column=1, sticky="sew", pady=(10, 0))
+        ctk.CTkLabel(row, text=preview(last), anchor="w", text_color=ERR_COLOR if last.kind == "error" else MUTED).grid(
+            row=1, column=1, sticky="new", pady=(0, 10))
+        ctk.CTkLabel(row, text=short_time(last.created_at), text_color=LINK if unread else MUTED,
+                     font=ctk.CTkFont(size=12)).grid(row=0, column=2, padx=10, sticky="se")
+        if unread:
+            circle(row, str(min(unread, 99)), 22, ACCENT, 12).grid(row=1, column=2, padx=10, sticky="ne")
+        on_click(row, lambda: self.open_chat(peer_id))
+        row.bind("<Enter>", lambda _e: row.configure(fg_color=SURFACE_HOVER))
+        row.bind("<Leave>", lambda _e: row.configure(fg_color=BG))
+        return row
 
-        bold_label(side, "Session key").grid(row=4, column=0, columnspan=2, sticky="w", padx=12, pady=(14, 4))
-        self.key_menu = ctk.CTkOptionMenu(side, values=[NO_KEYS], width=270, command=lambda _v: self._show_key())
-        self.key_menu.grid(row=5, column=0, columnspan=2, sticky="ew", padx=12, pady=3)
-        self.key_info = ctk.CTkLabel(side, text="", font=self.mono, justify="left", anchor="w")
-        self.key_info.grid(row=6, column=0, columnspan=2, sticky="ew", padx=12, pady=3)
-        ctk.CTkButton(side, text="Refresh", width=80, command=self._refresh_keys, **SECONDARY_BTN).grid(
-            row=7, column=0, sticky="w", padx=12, pady=3)
-        ctk.CTkButton(side, text="Rotate", width=80, command=self._rotate).grid(
-            row=7, column=1, sticky="e", padx=12, pady=3)
-        self.reason_entry = ctk.CTkEntry(side, placeholder_text="revocation reason")
-        self.reason_entry.grid(row=8, column=0, sticky="ew", padx=(12, 4), pady=3)
-        ctk.CTkButton(side, text="Revoke", width=80, fg_color=ERR_COLOR, hover_color=("#8c1d17", "#d94f4f"),
-                      command=self._revoke).grid(row=8, column=1, sticky="e", padx=12, pady=(3, 12))
+    def start_chat(self) -> None:
+        name = self.new_entry.get().strip()
+        if not name:
+            return self._set_status("Type the username of the person first.", ERR_COLOR)
+        if name.lower() == self.client.username.lower():
+            return self._set_status("You cannot chat with yourself.", ERR_COLOR)
 
-        chat = ctk.CTkFrame(main)
-        chat.grid(row=0, column=1, sticky="nsew")
-        chat.grid_columnconfigure(0, weight=1)
-        chat.grid_rowconfigure(0, weight=1)
-        self.transcript = ctk.CTkTextbox(chat, wrap="word", state="disabled")
-        self.transcript.grid(row=0, column=0, columnspan=3, sticky="nsew", padx=10, pady=(10, 6))
-        self.msg_entry = ctk.CTkEntry(chat, placeholder_text="message (encrypted end to end)")
-        self.msg_entry.grid(row=1, column=0, sticky="ew", padx=(10, 6), pady=4)
-        self.msg_entry.bind("<Return>", lambda _e: self._send_text())
-        ctk.CTkButton(chat, text="Send", width=80, command=self._send_text).grid(row=1, column=1, padx=4, pady=4)
-        ctk.CTkButton(chat, text="Send file…", width=90, command=self._send_file_dialog, **SECONDARY_BTN).grid(
-            row=1, column=2, padx=(4, 10), pady=4)
-        self.files_menu = ctk.CTkOptionMenu(chat, values=["(no files received)"])
-        self.files_menu.grid(row=2, column=0, sticky="ew", padx=(10, 6), pady=(4, 10))
-        ctk.CTkButton(chat, text="Save file…", width=90, command=self._save_file_dialog, **SECONDARY_BTN).grid(
-            row=2, column=2, padx=(4, 10), pady=(4, 10))
-        return main
+        def done(result) -> None:
+            info = result[0]
+            self.new_entry.delete(0, "end")
+            self.names[info["user_id"]] = info["username"]
+            self.open_chat(info["user_id"])
 
-    def _worker(self) -> None:
-        while True:
-            fn, on_done, silent = self._jobs.get()
-            try:
-                self._results.put((on_done, fn(), None, silent))
-            except Exception as exc:  # noqa: BLE001 - shown in the status line
-                self._results.put((on_done, None, exc, silent))
+        self.ctx.submit(lambda: self.client.lookup_user(username=name), done, self._fail)
 
-    def _submit(self, fn: Callable, on_done: Callable = lambda _r: None, message: str = "",
-                silent: bool = False) -> None:
-        self.pending += 1
-        if message:
-            self._set_status(message, INFO_COLOR)
-        self._jobs.put((fn, on_done, silent))
+    # --- open conversation -----------------------------------------------------
 
-    def _drain(self) -> None:
-        try:
-            while True:
-                on_done, result, error, silent = self._results.get_nowait()
-                self.pending -= 1
-                if error is None:
-                    on_done(result)
-                elif not silent:
-                    self._set_status(f"✗ {error}", ERR_COLOR)
-                self._refresh_state()
-        except queue.Empty:
-            pass
-        if self.winfo_exists():
-            self.after(50, self._drain)
+    def _build_chat(self) -> ctk.CTkFrame:
+        view = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
+        view.grid_columnconfigure(0, weight=1)
+        view.grid_rowconfigure(1, weight=1)
+        self.header = ctk.CTkFrame(view)
+        self.header.grid(row=0, column=0, columnspan=2, sticky="ew")
 
-    def _address(self) -> tuple[str, int]:
-        return self.host_entry.get().strip(), int(self.port_entry.get().strip())
+        self.bubble_box = ctk.CTkScrollableFrame(view, fg_color=BG, corner_radius=0)
+        self.bubble_box.grid(row=1, column=0, sticky="nsew", pady=6)
+        self.bubble_box.grid_columnconfigure(0, weight=1)
+        self.security = ctk.CTkFrame(view, width=270)
 
-    def _load_pinned(self) -> None:
-        try:
-            pinned = self.known.get(*self._address())
-        except ValueError:
+        bar = ctk.CTkFrame(view, fg_color="transparent")
+        bar.grid(row=2, column=0, columnspan=2, sticky="ew")
+        bar.grid_columnconfigure(1, weight=1)
+        circle(bar, "+", 44, SURFACE, 20, self._choose_file, SURFACE_HOVER).grid(row=0, column=0, padx=(0, 8))
+        self.msg_entry = ctk.CTkEntry(bar, placeholder_text="Type a message", height=44, corner_radius=22,
+                                      fg_color=SURFACE, border_width=0, font=ctk.CTkFont(size=14))
+        self.msg_entry.grid(row=0, column=1, sticky="ew")
+        self.msg_entry.bind("<Return>", lambda _e: self.send_text())
+        circle(bar, "➤", 44, ACCENT, 18, self.send_text, ACCENT_HOVER).grid(row=0, column=2, padx=(8, 0))
+        return view
+
+    def open_chat(self, peer_id: str) -> None:
+        self.open_peer = peer_id
+        name = self.names[peer_id]
+        for child in self.header.winfo_children():
+            child.destroy()
+        ctk.CTkButton(self.header, text="←", width=36, fg_color="transparent", hover_color=SURFACE_HOVER,
+                      font=ctk.CTkFont(size=20), command=self.close_chat).pack(side="left", padx=(8, 4), pady=8)
+        avatar(self.header, name, 38).pack(side="left", padx=4)
+        ctk.CTkLabel(self.header, text=name, font=ctk.CTkFont(size=17, weight="bold")).pack(side="left", padx=8)
+        ctk.CTkButton(self.header, text="Security", width=80, command=self._toggle_security, **SECONDARY_BTN).pack(
+            side="right", padx=10)
+        self.security.grid_forget()
+        self._set_status("")
+        self.list_view.grid_forget()
+        self.chat_view.grid(row=0, column=0, sticky="nsew")
+        self._draw_bubbles(SHOWN_MESSAGES)
+        self.msg_entry.delete(0, "end")
+        self.msg_entry.focus()
+        self._mark_read(peer_id)
+
+    def close_chat(self) -> None:
+        self.open_peer = None
+        self._bubbles.clear()
+        self.chat_view.grid_forget()
+        self.list_view.grid(row=0, column=0, sticky="nsew")
+        self._set_status("")
+        self._draw_list()
+
+    def _draw_bubbles(self, limit: Optional[int]) -> None:
+        for child in self.bubble_box.winfo_children():
+            child.destroy()
+        self._bubbles.clear()
+        messages = self.messages.get(self.open_peer, [])
+        shown = messages if limit is None else messages[-limit:]
+        if len(shown) < len(messages):
+            ctk.CTkButton(self.bubble_box, text="Show earlier messages", fg_color="transparent", text_color=LINK,
+                          hover_color=SURFACE, command=lambda: self._draw_bubbles(None)).grid(pady=4)
+        ctk.CTkLabel(self.bubble_box, text="Messages are end-to-end encrypted. Click a message to see how it is "
+                                           "protected.", text_color=MUTED, font=ctk.CTkFont(size=12)).grid(pady=(4, 10))
+        for m in shown:
+            self._draw_bubble(m)
+        self._scroll_down()
+
+    def _draw_bubble(self, m: ChatMessage) -> None:
+        small = ctk.CTkFont(size=11)
+        bubble = ctk.CTkFrame(self.bubble_box, fg_color=ACCENT if m.outgoing else SURFACE, corner_radius=14)
+        bubble.grid(sticky="e" if m.outgoing else "w", padx=8, pady=4)
+        if m.kind == "file":
+            ctk.CTkLabel(bubble, text=m.file_name, font=ctk.CTkFont(size=14, weight="bold"), wraplength=360,
+                         justify="left").pack(anchor="w", padx=14, pady=(10, 0))
+            ctk.CTkLabel(bubble, text=f"File, {fmt_size(len(m.file_data))}", font=small).pack(anchor="w", padx=14)
+            buttons = ctk.CTkFrame(bubble, fg_color="transparent")
+            buttons.pack(anchor="w", padx=14, pady=4)
+            ctk.CTkButton(buttons, text="Save…", width=70, height=26, command=lambda: self._save_file(m),
+                          **SECONDARY_BTN).pack(side="left")
+            ctk.CTkButton(buttons, text="Save encrypted…", width=120, height=26,
+                          command=lambda: self._choose_save_encrypted(m), **SECONDARY_BTN).pack(side="left", padx=(6, 0))
+        else:
+            ctk.CTkLabel(bubble, text=m.text, font=ctk.CTkFont(size=14), wraplength=440, justify="left",
+                         text_color=ERR_COLOR if m.kind == "error" else TEXT).pack(anchor="w", padx=14, pady=(10, 0))
+        meta = ctk.CTkLabel(bubble, text=self._meta(m), font=small, height=16,
+                            text_color="#c3d4ff" if m.outgoing else MUTED)
+        meta.pack(anchor="e", padx=14, pady=(0, 8))
+        self._bubbles[m.message_id] = meta
+        details = ctk.CTkLabel(bubble, text=self._details(m), justify="left", font=ctk.CTkFont(family=MONO, size=11),
+                               text_color="#dbe5ff" if m.outgoing else MUTED)
+
+        def toggle() -> None:
+            if details.winfo_manager():
+                details.pack_forget()
+            else:
+                details.pack(anchor="w", padx=14, pady=(0, 10))
+
+        on_click(bubble, toggle)
+
+    @staticmethod
+    def _meta(m: ChatMessage) -> str:
+        return short_time(m.created_at) + (f"  {TICKS[m.state]}" if m.outgoing else "")
+
+    @staticmethod
+    def _details(m: ChatMessage) -> str:
+        if m.kind == "error":
+            return f"Not shown because it could not be verified.\nKey ID     {m.key_id[:16]}"
+        done = "created" if m.outgoing else "verified"
+        return (f"Encrypted  AES-256-GCM, key {m.key_id[:8]}\n"
+                f"Signature  RSA-PSS by {m.sender}, {done}\n"
+                f"SHA-256    {done}\n  {m.sha256[:32]}\n  {m.sha256[32:]}")
+
+    def _scroll_down(self) -> None:
+        self.update_idletasks()
+        self.bubble_box._parent_canvas.yview_moveto(1.0)
+
+    # --- sending ---------------------------------------------------------------
+
+    def send_text(self) -> None:
+        peer_id, text = self.open_peer, self.msg_entry.get()
+        if peer_id is None or not text.strip():
             return
-        if pinned:
-            set_entry(self.fp_entry, pinned)
+        self.msg_entry.delete(0, "end")
 
-    def _connect(self, confirm: Callable[[str], bool] = None) -> None:
-        try:
-            host, port = self._address()
-        except ValueError:
-            return self._set_status("Port must be a number.", ERR_COLOR)
-        pinned = self.fp_entry.get().strip() or None
-        self._disconnect(quiet=True)
+        def failed(exc: Exception) -> None:
+            self._fail(exc)
+            if self.open_peer == peer_id and not self.msg_entry.get():
+                self.msg_entry.insert(0, text)  # nothing is lost
 
-        def done(conn: SecureClient) -> None:
-            if pinned is None:
-                ask = confirm or (lambda fp: messagebox.askyesno(
-                    "Trust this server?", f"First connection to {host}:{port}.\n\nServer key fingerprint:\n{fp}\n\n"
-                    "Compare it with the fingerprint shown by the server. Trust it?"))
-                if not ask(conn.server_fingerprint):
-                    conn.close()
-                    return self._set_status("Server not trusted: disconnected.", ERR_COLOR)
-                self.known.pin(host, port, conn.server_fingerprint)
-                set_entry(self.fp_entry, conn.server_fingerprint)
-            self.client = SuiteClient(conn)
-            self._set_status(f"✓ Secure channel to {host}:{port} established (server key verified).", OK_COLOR)
+        self.ctx.submit(lambda: self.client.send_text_to(peer_id, text), self._sent, failed)
 
-        self._submit(lambda: SecureClient(host, port, expected_fingerprint=pinned, allow_unpinned=pinned is None),
-                     done, f"Connecting to {host}:{port}…")
-
-    def _disconnect(self, quiet: bool = False) -> None:
-        client, self.client = self.client, None
-        self._keys.clear()
-        if client is not None:
-            self._submit(client.close, silent=True)
-        if not quiet:
-            self._set_status("Disconnected.", INFO_COLOR)
-        self._refresh_state()
-
-    def _credentials(self) -> Optional[tuple[SuiteClient, str, str]]:
-        if self.client is None:
-            self._set_status("Connect to a server first.", ERR_COLOR)
-            return None
-        return self.client, self.user_entry.get().strip(), self.pass_entry.get()
-
-    def _do_register(self) -> None:
-        creds = self._credentials()
-        if creds:
-            client, user, password = creds
-            self._submit(lambda: client.register(user, password),
-                         lambda fp: self._set_status(f"✓ Account '{user}' created. Your key fingerprint: "
-                                                     f"{fp[:19]}…  You can log in now.", OK_COLOR),
-                         "Generating your key pair and creating the account…")
-
-    def _login(self) -> None:
-        creds = self._credentials()
-        if creds:
-            client, user, password = creds
-
-            def done(_r) -> None:
-                self.pass_entry.delete(0, "end")
-                self._set_status(f"✓ Logged in as {client.username}. Private key unlocked on this computer.",
-                                 OK_COLOR)
-                self._refresh_keys()
-
-            self._submit(lambda: client.login(user, password), done, "Logging in…")
-
-    def _logout(self) -> None:
-        if self.client is not None and self.client.logged_in:
-            self._keys.clear()
-            self._submit(self.client.logout, lambda _r: self._set_status("Logged out.", INFO_COLOR))
-
-    def _logged_in(self) -> Optional[SuiteClient]:
-        if self.client is None or not self.client.logged_in:
-            self._set_status("Log in first.", ERR_COLOR)
-            return None
-        return self.client
-
-    def _key_label(self, k: dict) -> str:
-        peer = k["recipient"] if k["owner_id"] == self.client.user_id else k["owner"]
-        return f"{k['key_id'][:8]}  {peer}  [{k['status']}]"
-
-    def _refresh_keys(self, select: Optional[str] = None) -> None:
-        client = self._logged_in()
-        if client is None:
-            return
-
-        def done(keys: list[dict]) -> None:
-            self._keys = {self._key_label(k): k for k in keys}
-            labels = list(self._keys) or [NO_KEYS]
-            self.key_menu.configure(values=labels)
-            chosen = next((l for l, k in self._keys.items() if k["key_id"] == select), None)
-            if chosen is None and self.key_menu.get() not in labels:
-                chosen = labels[0]
-            if chosen:
-                self.key_menu.set(chosen)
-            self._show_key()
-
-        self._submit(client.list_keys, done)
-
-    def _selected_key(self) -> Optional[dict]:
-        key = self._keys.get(self.key_menu.get())
-        if key is None:
-            self._set_status("Select or start a session first.", ERR_COLOR)
-        return key
-
-    def _show_key(self) -> None:
-        k = self._keys.get(self.key_menu.get())
-        if k is None:
-            return self.key_info.configure(text="")
-        expires = (k["expires_at"] or "")[:16].replace("T", " ")
-        self.key_info.configure(text=f"{k['owner']} → {k['recipient']}\n{k['status']}, expires {expires} UTC",
-                                text_color=OK_COLOR if k["status"] == "active" else ERR_COLOR)
-
-    def _start_session(self) -> None:
-        client = self._logged_in()
-        recipient = self.recipient_entry.get().strip()
-        if client is None:
-            return
-        if not recipient:
-            return self._set_status("Enter the recipient's username.", ERR_COLOR)
-        fp = self.peer_fp_entry.get().strip() or None
-        lifetime = LIFETIMES[self.lifetime_menu.get()]
-
-        def done(k: dict) -> None:
-            self._set_status(f"✓ Session key {k['key_id'][:8]} with {recipient} created and wrapped for both of you.",
-                             OK_COLOR)
-            self._refresh_keys(select=k["key_id"])
-
-        self._submit(lambda: client.create_session(recipient, lifetime, fp), done, f"Starting session with {recipient}…")
-
-    def _rotate(self) -> None:
-        client, key = self._logged_in(), self._selected_key()
-        if client and key:
-            self._submit(lambda: client.rotate_key(key["key_id"]),
-                         lambda k: (self._set_status(f"✓ Rotated: new key {k['key_id'][:8]}.", OK_COLOR),
-                                    self._refresh_keys(select=k["key_id"])))
-
-    def _revoke(self) -> None:
-        client, key = self._logged_in(), self._selected_key()
-        reason = self.reason_entry.get().strip()
-        if not (client and key):
-            return
-        if not reason:
-            return self._set_status("Enter a reason for the revocation.", ERR_COLOR)
-        self._submit(lambda: client.revoke_key(key["key_id"], reason),
-                     lambda k: (self.reason_entry.delete(0, "end"),
-                                self._set_status(f"✓ Key {k['key_id'][:8]} revoked.", OK_COLOR),
-                                self._refresh_keys(select=k["key_id"])))
-
-    def _append(self, line: str) -> None:
-        self.transcript.configure(state="normal")
-        self.transcript.insert("end", line + "\n")
-        self.transcript.see("end")
-        self.transcript.configure(state="disabled")
-
-    def _send_text(self) -> None:
-        client, key = self._logged_in(), self._selected_key()
-        text = self.msg_entry.get()
-        if not (client and key and text):
-            return
-
-        def done(_r) -> None:
-            self.msg_entry.delete(0, "end")
-            self._append(f"[{datetime.now():%H:%M}] me: {text}")
-
-        self._submit(lambda: client.send_text(key["key_id"], text), done)
-
-    def _send_file_dialog(self) -> None:
-        if self._logged_in() and self._selected_key():
-            path = filedialog.askopenfilename(title="Send file")
-            if path:
-                self.send_file(path)
+    def _choose_file(self) -> None:
+        path = filedialog.askopenfilename(title="Send file")
+        if path:
+            self.send_file(path)
 
     def send_file(self, path: str) -> None:
-        client, key = self._logged_in(), self._selected_key()
-        if client and key:
-            name = Path(path).name
-            self._submit(lambda: client.send_file(key["key_id"], path),
-                         lambda _r: (self._append(f"[{datetime.now():%H:%M}] me: sent file {name}"),
-                                     self._set_status(f"✓ {name} sent encrypted.", OK_COLOR)),
-                         f"Encrypting and sending {name}…")
+        peer_id = self.open_peer
+        self._set_status(f"Encrypting and sending {Path(path).name}…")
+        self.ctx.submit(lambda: self.client.send_file_to(peer_id, path), self._sent, self._fail)
 
-    def _save_file_dialog(self) -> None:
-        name = self.files_menu.get()
-        if name not in self._files:
-            return self._set_status("No received file selected.", ERR_COLOR)
-        path = filedialog.asksaveasfilename(title="Save received file", initialfile=name.split("  ", 1)[-1])
+    def _sent(self, message: ChatMessage) -> None:
+        self._set_status("")
+        self._add([message])
+
+    def _save_file(self, m: ChatMessage) -> None:
+        path = filedialog.asksaveasfilename(title="Save file", initialfile=m.file_name)
         if path:
-            Path(path).write_bytes(self._files[name])
+            try:
+                Path(path).write_bytes(m.file_data)
+            except OSError as exc:
+                return self._fail(exc)
             self._set_status(f"Saved to {path}", OK_COLOR)
 
-    def _poll_messages(self) -> None:
-        if self.client is not None and self.client.logged_in and not self._fetching:
-            self.fetch_now()
-        if self.winfo_exists():
-            self.after(POLL_MS, self._poll_messages)
+    def _choose_save_encrypted(self, m: ChatMessage) -> None:
+        path = filedialog.asksaveasfilename(title="Save encrypted", initialfile=m.file_name + ENCRYPTED_SUFFIX,
+                                            filetypes=ENCRYPTED_TYPES)
+        if path:
+            self.save_encrypted(m, path)
+
+    def save_encrypted(self, m: ChatMessage, path: str) -> None:
+        self.ctx.submit(lambda: self.client.save_encrypted(m.file_data, path),
+                        lambda _r: self._set_status(f"Saved encrypted to {path}. Only your account can open it.", OK_COLOR),
+                        self._fail)
+
+    def _choose_encrypted(self) -> None:
+        path = filedialog.askopenfilename(title="Open encrypted file", filetypes=ENCRYPTED_TYPES)
+        if path:
+            output = filedialog.asksaveasfilename(title="Save the decrypted file as",
+                                                  initialfile=Path(path).name.removesuffix(ENCRYPTED_SUFFIX))
+            if output:
+                self.open_encrypted(path, output)
+
+    def open_encrypted(self, path: str, output: str) -> None:
+        def failed(exc: Exception) -> None:
+            if isinstance(exc, DecryptionError) and not isinstance(exc, NotEncryptedFileError):
+                exc = ValueError("This file was changed, or it was saved by another account.")
+            self._fail(exc)
+
+        self.ctx.submit(lambda: self.client.open_encrypted(path, output),
+                        lambda _r: self._set_status(f"Decrypted to {output}", OK_COLOR), failed)
+
+    # --- receiving -------------------------------------------------------------
+
+    def _history_loaded(self, messages: list[ChatMessage]) -> None:
+        self._set_status("")
+        self._add(messages)
+        for m in messages:
+            if not m.outgoing and m.state != "read" and m.peer_id != self.open_peer:
+                self.unread[m.peer_id] = self.unread.get(m.peer_id, 0) + 1
+        self._draw_list()
+        self._fetching = False
+        self.fetch_now()
+
+    def _add(self, messages: list[ChatMessage]) -> None:
+        for m in messages:
+            self.messages.setdefault(m.peer_id, []).append(m)
+            self.names.setdefault(m.peer_id, m.peer)
+            if m.peer_id == self.open_peer:
+                self._draw_bubble(m)
+        if any(m.peer_id == self.open_peer for m in messages):
+            self._scroll_down()
+
+    def _poll(self) -> None:
+        self._after = self.after(POLL_MS, self._poll)
+        self.fetch_now()
 
     def fetch_now(self) -> None:
-        client = self.client
-        if client is None or not client.logged_in:
+        """Get new messages, and the delivery state of sent ones."""
+        if self._fetching:
             return
         self._fetching = True
+        waiting = {m.message_id: m for chat in self.messages.values() for m in chat
+                   if m.outgoing and m.kind != "error" and m.state != "read"}
+        ids = list(waiting)[-MAX_RECEIPTS:]
 
-        def done(messages: list[ChatMessage]) -> None:
+        def job():
+            return self.client.fetch_messages(), self.client.receipts(ids) if ids else {}
+
+        def done(result) -> None:
             self._fetching = False
-            for m in messages:
-                when = f"{m.created_at:%H:%M}" if m.created_at else "--:--"
-                if m.kind == "text":
-                    self._append(f"[{when}] {m.sender}: {m.text}")
-                elif m.kind == "file":
-                    label = f"{m.sender}  {m.file_name}"
-                    self._files[label] = m.file_data
-                    self.files_menu.configure(values=list(self._files))
-                    self.files_menu.set(label)
-                    self._append(f"[{when}] {m.sender}: sent file {m.file_name} ({len(m.file_data)} bytes)")
-                else:
-                    self._append(f"[{when}] ⚠ from {m.sender}: {m.text}")
+            new, receipts = result
+            for message_id, state in receipts.items():
+                message = waiting.get(message_id)
+                if message is not None and message.state != state:
+                    message.state = state
+                    if message_id in self._bubbles:
+                        self._bubbles[message_id].configure(text=self._meta(message))
+            if new:
+                self._add(new)
+                for m in new:
+                    if m.peer_id != self.open_peer:
+                        self.unread[m.peer_id] = self.unread.get(m.peer_id, 0) + 1
+                if any(m.peer_id == self.open_peer for m in new):
+                    self._mark_read(self.open_peer)
+                if self.open_peer is None:
+                    self._draw_list()
 
-        def fetch():
-            try:
-                return client.fetch_messages()
-            finally:
-                self._fetching = False
+        self.ctx.submit(job, done, self._fetch_failed)
 
-        self._submit(fetch, done, silent=True)
+    def _fetch_failed(self, exc: Exception) -> None:
+        self._fetching = False
+        self._fail(exc)
 
-    def _refresh_state(self) -> None:
-        connected = self.client is not None
-        logged_in = connected and self.client.logged_in
-        self.disconnect_btn.configure(state="normal" if connected else "disabled")
-        for btn in (self.register_btn, self.login_btn):
-            btn.configure(state="normal" if connected and not logged_in else "disabled")
-        self.logout_btn.configure(state="normal" if logged_in else "disabled")
-        self.start_btn.configure(state="normal" if logged_in else "disabled")
-        if logged_in:
-            self.account_label.configure(text=f"Logged in as {self.client.username}", text_color=OK_COLOR)
-        elif connected:
-            self.account_label.configure(text="Connected, not logged in", text_color=INFO_COLOR)
+    def _mark_read(self, peer_id: str) -> None:
+        self.unread.pop(peer_id, None)
+        self.ctx.submit(lambda: self.client.mark_read(peer_id))
+
+    # --- security panel --------------------------------------------------------
+
+    def _toggle_security(self) -> None:
+        if self.security.winfo_manager():
+            self.security.grid_forget()
         else:
-            self.account_label.configure(text="Not connected", text_color=INFO_COLOR)
+            self.security.grid(row=1, column=1, sticky="ns", padx=(8, 0), pady=6)
+            self._load_security()
+
+    def _load_security(self) -> None:
+        peer_id = self.open_peer
+
+        def job():
+            key_id = self.client.current_key(peer_id)
+            return (self.client.fingerprint_of(peer_id), self.client.fingerprint,
+                    self.client.key_status(key_id) if key_id else None)
+
+        def done(result) -> None:
+            if self.open_peer == peer_id:
+                self._draw_security(*result)
+
+        self.ctx.submit(job, done, self._fail)
+
+    def _draw_security(self, theirs: str, mine: str, key: Optional[dict]) -> None:
+        for child in self.security.winfo_children():
+            child.destroy()
+        mono = ctk.CTkFont(family=MONO, size=11)
+
+        def section(title: str, text: str) -> None:
+            bold_label(self.security, title).pack(anchor="w", padx=14, pady=(12, 0))
+            ctk.CTkLabel(self.security, text=text, font=mono, justify="left", text_color=MUTED).pack(anchor="w", padx=14)
+
+        def lines(fingerprint: str) -> str:
+            return "\n".join(fingerprint[i:i + 20].rstrip(":") for i in range(0, len(fingerprint), 20))
+
+        section(f"{self.names[self.open_peer]}'s fingerprint", lines(theirs))
+        section("Your fingerprint", lines(mine))
+        ctk.CTkLabel(self.security, text="Compare these in person or by phone. If they match, nobody is in the middle.",
+                     wraplength=230, justify="left", text_color=MUTED, font=ctk.CTkFont(size=12)).pack(
+            anchor="w", padx=14, pady=(8, 0))
+        if key is None:
+            return section("Session key", "Created with your next message")
+        section("Session key", f"ID      {key['key_id'][:16]}\nStatus  {key['status']}\n"
+                               f"Until   {key['expires_at'][:16].replace('T', ' ')} UTC")
+        ctk.CTkButton(self.security, text="Rotate key", command=lambda: self.rotate_key(key["key_id"]),
+                      **SECONDARY_BTN).pack(fill="x", padx=14, pady=(12, 4))
+        ctk.CTkButton(self.security, text="Revoke key", command=lambda: self._confirm_revoke(key["key_id"]),
+                      **DANGER_BTN).pack(fill="x", padx=14, pady=(0, 14))
+
+    def rotate_key(self, key_id: str) -> None:
+        self._change_key(lambda: self.client.rotate_key(key_id),
+                         "New session key in use. Earlier messages stay readable.")
+
+    def _confirm_revoke(self, key_id: str) -> None:
+        if messagebox.askyesno("Revoke this key?", "Messages sent with this key can no longer be opened by either of "
+                               "you after the next login. This cannot be undone.", icon="warning"):
+            self.revoke_key(key_id)
+
+    def revoke_key(self, key_id: str) -> None:
+        self._change_key(lambda: self.client.revoke_key(key_id, "revoked from the chat page"),
+                         "Key revoked. Your next message will use a new one.")
+
+    def _change_key(self, action, message: str) -> None:
+        peer_id = self.open_peer
+
+        def job() -> None:
+            action()
+            self.client.forget_active_key(peer_id)
+
+        def done(_r) -> None:
+            self._set_status(message, OK_COLOR)
+            if self.open_peer == peer_id and self.security.winfo_manager():
+                self._load_security()
+
+        self.ctx.submit(job, done, self._fail)
+
+    # ---------------------------------------------------------------------------
+
+    def _fail(self, exc: Exception) -> None:
+        self._set_status(f"Key problem: {exc}" if isinstance(exc, KMSError) else str(exc), ERR_COLOR)
 
     def _set_status(self, text: str, color=INFO_COLOR) -> None:
         self.status.configure(text=text, text_color=color)
 
     def destroy(self) -> None:
-        if self.client is not None:
-            try:
-                self.client.close()
-            except Exception:  # noqa: BLE001
-                pass
+        self.after_cancel(self._after)
         super().destroy()

@@ -31,6 +31,8 @@ def _row_to_record(row: sqlite3.Row) -> SessionKeyRecord:
         revocation_reason=row["revocation_reason"],
         replaces=row["replaces"],
         replaced_by=row["replaced_by"],
+        signer_id=row["signer_id"],
+        signature=bytes(row["signature"] or b""),
     )
 
 
@@ -47,11 +49,12 @@ class KeyStorage:
                 return self.store_session_key(record, c)
         conn.execute(
             """INSERT INTO session_keys (key_id, owner_id, recipient_id, encrypted_key, owner_encrypted_key,
-                   algorithm, created_at, expires_at, status, replaces)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   algorithm, created_at, expires_at, status, replaces, signer_id, signature)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (record.key_id, record.owner_id, record.recipient_id, record.encrypted_key,
              record.owner_encrypted_key, record.algorithm, to_iso(record.created_at),
-             to_iso(record.expires_at), record.status, record.replaces),
+             to_iso(record.expires_at), record.status, record.replaces,
+             record.signer_id, record.signature),
         )
         self.log(conn, record.key_id, record.owner_id, "create",
                  f"recipient={record.recipient_id} expires={to_iso(record.expires_at)}")

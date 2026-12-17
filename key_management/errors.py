@@ -45,6 +45,13 @@ class KeyUnwrapError(KMSError):
         super().__init__(message)
 
 
+class KeySignatureError(KMSError):
+    """The session key is not signed by a participant: it may have been planted by someone else."""
+
+    def __init__(self, message: str = "Session key signature is invalid: key not trusted") -> None:
+        super().__init__(message)
+
+
 class UntrustedPublicKeyError(KMSError):
     """The public key does not match the fingerprint expected for this user."""
 

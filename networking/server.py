@@ -37,7 +37,9 @@ log = logging.getLogger("scs.server")
 DEFAULT_PORT = 5461
 HANDSHAKE_TIMEOUT = 15        # seconds
 IDLE_TIMEOUT = 15 * 60        # seconds without a request before the connection is closed
-MAX_MESSAGE_SIZE = 12 * 1024 * 1024  # encrypted chat message (file transfer up to ~8 MiB)
+MAX_MESSAGE_SIZE = 11 * 1024 * 1024  # encrypted chat message (file transfer up to ~8 MiB)
+MAX_BATCH_BYTES = 8 * 1024 * 1024    # messages per response: must fit in one 16 MiB frame after Base64
+HISTORY_PAGE = 50
 MAX_FETCH = 100
 
 # Exception class -> error code sent to the client (most specific first).
@@ -55,6 +57,7 @@ ERROR_CODES: list[tuple[type, str]] = [
     (kms_errors.KeyRotatedError, "key_rotated"),
     (kms_errors.KeyRevokedError, "key_revoked"),
     (kms_errors.UntrustedPublicKeyError, "untrusted_key"),
+    (kms_errors.KeySignatureError, "key_signature"),
     (kms_errors.KMSError, "kms_error"),
 ]
 
@@ -96,6 +99,10 @@ def _lifetime(req: dict) -> Optional[timedelta]:
     return timedelta(seconds=seconds)
 
 
+def delivery_state(row: sqlite3.Row) -> str:
+    return "read" if row["read_at"] else "delivered" if row["delivered_at"] else "sent"
+
+
 class MessageStore:
     """Mailbox of end-to-end encrypted chat messages (the ``messages`` table)."""
 
@@ -113,13 +120,47 @@ class MessageStore:
     def fetch_undelivered(self, recipient_id: str, limit: int = MAX_FETCH) -> list:
         """Return and mark as delivered the oldest undelivered messages for ``recipient_id``."""
         with self.db.transaction() as conn:
-            rows = conn.execute(
-                """SELECT * FROM messages WHERE recipient_id = ? AND delivered_at IS NULL ORDER BY id LIMIT ?""",
-                (recipient_id, limit)).fetchall()
+            rows = self._batch(conn, "recipient_id = ? AND delivered_at IS NULL ORDER BY id LIMIT ?",
+                               (recipient_id, limit))
             if rows:
                 conn.execute(f"UPDATE messages SET delivered_at = ? WHERE id IN ({','.join('?' * len(rows))})",
                              (to_iso(utc_now()), *[r["id"] for r in rows]))
             return rows
+
+    @staticmethod
+    def _batch(conn: sqlite3.Connection, where: str, params: tuple) -> list:
+        """The first matching messages that fit in one response (always at least one)."""
+        ids, total = [], 0
+        for row in conn.execute(f"SELECT id, length(ciphertext) AS size FROM messages WHERE {where}", params):
+            total += row["size"]
+            if ids and total > MAX_BATCH_BYTES:
+                break
+            ids.append(row["id"])
+        return [conn.execute("SELECT * FROM messages WHERE id = ?", (i,)).fetchone() for i in ids]
+
+    def history(self, user_id: str, before_id: Optional[int] = None) -> list:
+        """Sent and already delivered messages of ``user_id``, newest first, older than ``before_id``."""
+        conn = self.db.connect()
+        try:
+            return self._batch(
+                conn, "(sender_id = ? OR (recipient_id = ? AND delivered_at IS NOT NULL)) AND id < ? "
+                      "ORDER BY id DESC LIMIT ?",
+                (user_id, user_id, 2**63 - 1 if before_id is None else before_id, HISTORY_PAGE))
+        finally:
+            conn.close()
+
+    def mark_read(self, recipient_id: str, sender_id: str) -> None:
+        with self.db.transaction() as conn:
+            conn.execute("""UPDATE messages SET read_at = ? WHERE recipient_id = ? AND sender_id = ?
+                            AND delivered_at IS NOT NULL AND read_at IS NULL""",
+                         (to_iso(utc_now()), recipient_id, sender_id))
+
+    def receipts(self, sender_id: str, message_ids: list[str]) -> dict[str, str]:
+        """Delivery state ("sent", "delivered" or "read") of messages sent by ``sender_id``."""
+        rows = self.db.query_all(
+            f"SELECT * FROM messages WHERE sender_id = ? AND message_id IN ({','.join('?' * len(message_ids))})",
+            (sender_id, *message_ids))
+        return {r["message_id"]: delivery_state(r) for r in rows}
 
 
 class ClientConnection:
@@ -279,14 +320,15 @@ class ClientConnection:
     def op_store_key(self, req: dict) -> dict:
         record = self.kms.store_wrapped_key(self._session(), _field(req, "key_id"), _field(req, "recipient_id"),
                                             _b64(req, "encrypted_key"), _b64(req, "owner_encrypted_key"),
-                                            _lifetime(req))
+                                            _b64(req, "signature"), _lifetime(req))
         return self._status(self.kms.check_key_status(self.session, record.key_id))
 
     def op_get_key(self, req: dict) -> dict:
         record, wrapped = self.kms.get_wrapped_key(self._session(), _field(req, "key_id"),
                                                    req.get("purpose", "encrypt"))
         return {**self._status(self.kms.check_key_status(self.session, record.key_id)),
-                "wrapped_key": aes_cipher.b64encode(wrapped)}
+                "wrapped_key": aes_cipher.b64encode(wrapped), "signer_id": record.signer_id,
+                "signature": aes_cipher.b64encode(record.signature)}
 
     def op_key_status(self, req: dict) -> dict:
         return self._status(self.kms.check_key_status(self._session(), _field(req, "key_id")))
@@ -297,7 +339,7 @@ class ClientConnection:
     def op_rotate_key(self, req: dict) -> dict:
         record = self.kms.rotate_wrapped_key(self._session(), _field(req, "key_id"), _field(req, "new_key_id"),
                                              _b64(req, "encrypted_key"), _b64(req, "owner_encrypted_key"),
-                                             _lifetime(req))
+                                             _b64(req, "signature"), _lifetime(req))
         return self._status(self.kms.check_key_status(self.session, record.key_id))
 
     def op_revoke_key(self, req: dict) -> dict:
@@ -321,18 +363,30 @@ class ClientConnection:
         return {"id": msg_id}
 
     def op_fetch_messages(self, req: dict) -> dict:
-        live = self._session()
-        rows = self.server.messages.fetch_undelivered(live.user_id)
-        names: dict[str, str] = {}
-        out = []
-        for r in rows:
-            if r["sender_id"] not in names:
-                names[r["sender_id"]] = self.auth.get_user(user_id=r["sender_id"]).username
-            out.append({"id": r["id"], "message_id": r["message_id"], "key_id": r["key_id"],
-                        "sender_id": r["sender_id"], "sender": names[r["sender_id"]],
-                        "recipient_id": r["recipient_id"], "created_at": r["created_at"],
-                        "ciphertext": aes_cipher.b64encode(r["ciphertext"])})
-        return {"messages": out}
+        return self._messages(self.server.messages.fetch_undelivered(self._session().user_id))
+
+    def op_history(self, req: dict) -> dict:
+        before = req.get("before_id")
+        if before is not None:
+            before = _field(req, "before_id", int)
+        return self._messages(self.server.messages.history(self._session().user_id, before))
+
+    def op_mark_read(self, req: dict) -> dict:
+        self.server.messages.mark_read(self._session().user_id, _field(req, "sender_id"))
+        return {}
+
+    def op_receipts(self, req: dict) -> dict:
+        live, ids = self._session(), _field(req, "message_ids", list)
+        if len(ids) > MAX_FETCH or not all(isinstance(i, str) for i in ids):
+            raise BadRequest("Invalid message_ids")
+        return {"receipts": self.server.messages.receipts(live.user_id, ids)}
+
+    @staticmethod
+    def _messages(rows: list) -> dict:
+        return {"messages": [{"id": r["id"], "message_id": r["message_id"], "key_id": r["key_id"],
+                              "sender_id": r["sender_id"], "recipient_id": r["recipient_id"],
+                              "created_at": r["created_at"], "state": delivery_state(r),
+                              "ciphertext": aes_cipher.b64encode(r["ciphertext"])} for r in rows]}
 
 
 class _Handler(socketserver.BaseRequestHandler):
@@ -341,7 +395,7 @@ class _Handler(socketserver.BaseRequestHandler):
 
 
 class _TCPServer(socketserver.ThreadingTCPServer):
-    allow_reuse_address = True
+    allow_reuse_address = os.name != "nt"  # on Windows it would let another program take over the port
     daemon_threads = True
 
 

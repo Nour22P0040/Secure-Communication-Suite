@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -40,7 +40,9 @@ CREATE TABLE IF NOT EXISTS session_keys (
     revoked_by          TEXT REFERENCES users(user_id),
     revocation_reason   TEXT,
     replaces            TEXT REFERENCES session_keys(key_id),
-    replaced_by         TEXT REFERENCES session_keys(key_id)
+    replaced_by         TEXT REFERENCES session_keys(key_id),
+    signer_id           TEXT,               -- participant who generated the key
+    signature           BLOB                -- RSA-PSS(signer private key, context and key hash)
 );
 CREATE INDEX IF NOT EXISTS idx_session_keys_owner ON session_keys(owner_id);
 CREATE INDEX IF NOT EXISTS idx_session_keys_recipient ON session_keys(recipient_id);
@@ -59,7 +61,8 @@ CREATE TABLE IF NOT EXISTS messages (
     recipient_id TEXT NOT NULL REFERENCES users(user_id),
     ciphertext   BLOB NOT NULL,     -- nonce || ciphertext || tag, AES-256-GCM under the session key
     created_at   TEXT NOT NULL,
-    delivered_at TEXT
+    delivered_at TEXT,
+    read_at      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages(recipient_id, delivered_at);
 
@@ -72,6 +75,13 @@ CREATE TABLE IF NOT EXISTS key_audit_log (
     created_at TEXT NOT NULL
 );
 """
+
+# Columns added after version 1: (table, column, type). Older databases are upgraded when opened.
+ADDED_COLUMNS = (
+    ("session_keys", "signer_id", "TEXT"),
+    ("session_keys", "signature", "BLOB"),
+    ("messages", "read_at", "TEXT"),
+)
 
 
 @dataclass(frozen=True)
@@ -115,6 +125,8 @@ class SessionKeyRecord:
     revocation_reason: Optional[str] = None
     replaces: Optional[str] = None
     replaced_by: Optional[str] = None
+    signer_id: Optional[str] = None
+    signature: bytes = field(default=b"", repr=False)
 
     def involves(self, user_id: str) -> bool:
         return user_id in (self.owner_id, self.recipient_id)

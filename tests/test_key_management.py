@@ -19,6 +19,7 @@ from key_management import (
     KeyNotFoundError,
     KeyRevokedError,
     KeyRotatedError,
+    KeySignatureError,
     KeyUnwrapError,
     UntrustedPublicKeyError,
     build_context,
@@ -26,6 +27,7 @@ from key_management import (
     generate_session_key,
     receive_session_key,
 )
+from key_management.key_distribution import sign_session_key
 from key_management.key_generator import KEY_BITS, KEY_SIZE
 
 FAST = Argon2Params(time_cost=1, memory_cost=8 * 1024, parallelism=1)
@@ -345,10 +347,15 @@ class TestWrappedKeyAPI(KMSTestCase):
         return wrap_for_participants(key, key_id, self.alice.user_id, self.alice.private_key.publickey(),
                                      self.bob.user_id, self.bob.private_key.publickey())
 
+    def sign(self, key_id, key, signer):
+        context = build_context(key_id, self.alice.user_id, self.bob.user_id, ALGORITHM)
+        return sign_session_key(key, context, signer.user_id, signer.private_key)
+
     def test_store_and_get_wrapped(self):
         key, key_id = generate_session_key(), "c" * 32
         enc_r, enc_o = self.wraps(key_id, key)
-        self.kms.store_wrapped_key(self.alice, key_id, self.bob.user_id, enc_r, enc_o)
+        self.kms.store_wrapped_key(self.alice, key_id, self.bob.user_id, enc_r, enc_o,
+                                   self.sign(key_id, key, self.alice))
         record, wrapped = self.kms.get_wrapped_key(self.bob, key_id)
         self.assertEqual(wrapped, enc_r)
         self.assertEqual(receive_session_key(wrapped, self.bob.private_key,
@@ -358,17 +365,32 @@ class TestWrappedKeyAPI(KMSTestCase):
             self.kms.get_wrapped_key(self.eve, key_id)
 
     def test_rejects_bad_key_id_and_wrap_size(self):
-        enc_r, enc_o = self.wraps("d" * 32, generate_session_key())
+        key = generate_session_key()
+        enc_r, enc_o = self.wraps("d" * 32, key)
+        sig = self.sign("d" * 32, key, self.alice)
         with self.assertRaises(ValueError):
-            self.kms.store_wrapped_key(self.alice, "not-a-key-id", self.bob.user_id, enc_r, enc_o)
+            self.kms.store_wrapped_key(self.alice, "not-a-key-id", self.bob.user_id, enc_r, enc_o, sig)
         with self.assertRaises(ValueError):
-            self.kms.store_wrapped_key(self.alice, "d" * 32, self.bob.user_id, enc_r[:-1], enc_o)
+            self.kms.store_wrapped_key(self.alice, "d" * 32, self.bob.user_id, enc_r[:-1], enc_o, sig)
+        with self.assertRaises(ValueError):
+            self.kms.store_wrapped_key(self.alice, "d" * 32, self.bob.user_id, enc_r, enc_o, b"")
+
+    def test_key_signed_by_someone_else_rejected(self):
+        """A key planted in the database under Alice's name is refused: Alice did not sign it."""
+        for n, signer in enumerate((self.eve, self.bob)):  # Bob's signature must not pass as Alice's either
+            key, key_id = generate_session_key(), str(n) * 32
+            enc_r, enc_o = self.wraps(key_id, key)
+            self.kms.store_wrapped_key(self.alice, key_id, self.bob.user_id, enc_r, enc_o,
+                                       self.sign(key_id, key, signer))
+            with self.subTest(signer=signer.username), self.assertRaises(KeySignatureError):
+                self.kms.retrieve_session_key(self.bob, key_id)
 
     def test_rotate_wrapped(self):
         old, _ = self.kms.create_session(self.alice, "bob")
         new_key, new_id = generate_session_key(), "e" * 32
         enc_r, enc_o = self.wraps(new_id, new_key)
-        new = self.kms.rotate_wrapped_key(self.bob, old.key_id, new_id, enc_r, enc_o)
+        new = self.kms.rotate_wrapped_key(self.bob, old.key_id, new_id, enc_r, enc_o,
+                                          self.sign(new_id, new_key, self.bob))
         self.assertEqual(new.replaces, old.key_id)
         self.assertEqual(self.kms.retrieve_session_key(self.alice, new_id), new_key)
         self.assertEqual(self.kms.check_key_status(self.alice, old.key_id).status, "rotated")

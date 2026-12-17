@@ -7,6 +7,7 @@ from key_management.errors import (
     KeyNotFoundError,
     KeyRevokedError,
     KeyRotatedError,
+    KeySignatureError,
     KeyUnwrapError,
     KMSError,
     UntrustedPublicKeyError,
@@ -25,5 +26,5 @@ __all__ = [
     "KeyManager", "KeyStatus", "KeyStorage", "DistributionPackage", "ALGORITHM",
     "generate_session_key", "build_context", "distribute_session_key", "receive_session_key",
     "KMSError", "KeyNotFoundError", "KeyAccessDeniedError", "KeyInactiveError", "KeyExpiredError",
-    "KeyRotatedError", "KeyRevokedError", "KeyUnwrapError", "UntrustedPublicKeyError",
+    "KeyRotatedError", "KeyRevokedError", "KeySignatureError", "KeyUnwrapError", "UntrustedPublicKeyError",
 ]

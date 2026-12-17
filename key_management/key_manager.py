@@ -25,6 +25,7 @@ from key_management.errors import (
     KeyNotFoundError,
     KeyRevokedError,
     KeyRotatedError,
+    KeySignatureError,
     UntrustedPublicKeyError,
 )
 from key_management.key_generator import ALGORITHM, generate_key_id, generate_session_key
@@ -102,16 +103,18 @@ class KeyManager:
         session_key = generate_session_key()
         enc_r, enc_o = kd.wrap_for_participants(session_key, key_id, owner.user_id, self.get_public_key(owner),
                                                 peer.user_id, recipient_key)
-        record = self.store_wrapped_key(live, key_id, peer.user_id, enc_r, enc_o, lifetime)
+        signature = self._sign(live, session_key, key_id, owner.user_id, peer.user_id)
+        record = self.store_wrapped_key(live, key_id, peer.user_id, enc_r, enc_o, signature, lifetime)
         return record, session_key
 
     def store_wrapped_key(self, session: Session, key_id: str, recipient_id: str, encrypted_key: bytes,
-                          owner_encrypted_key: bytes, lifetime: Optional[timedelta] = None) -> SessionKeyRecord:
+                          owner_encrypted_key: bytes, signature: bytes,
+                          lifetime: Optional[timedelta] = None) -> SessionKeyRecord:
         """Store a session key that the logged-in user (the owner) already wrapped."""
         live = self.auth.require_authenticated(session)
         self._check_lifetime(lifetime)
         record = self._new_record(live.user_id, key_id, recipient_id, encrypted_key, owner_encrypted_key,
-                                  lifetime)
+                                  lifetime, live.user_id, signature)
         self.storage.store_session_key(record)
         return record
 
@@ -127,7 +130,7 @@ class KeyManager:
 
     def _new_record(self, owner_id: str, key_id: str, recipient_id: str, encrypted_key: bytes,
                     owner_encrypted_key: bytes, lifetime: Optional[timedelta],
-                    replaces: Optional[str] = None) -> SessionKeyRecord:
+                    signer_id: str, signature: bytes, replaces: Optional[str] = None) -> SessionKeyRecord:
         if not isinstance(key_id, str) or not _KEY_ID_RE.fullmatch(key_id):
             raise ValueError("Key ID must be 32 lowercase hex digits")
         owner = self.auth.get_user(user_id=owner_id)
@@ -136,11 +139,16 @@ class KeyManager:
             if not isinstance(wrapped, (bytes, bytearray)) or \
                     len(wrapped) != self.get_public_key(user).size_in_bytes():
                 raise ValueError("Wrapped key has the wrong size for the participant's RSA key")
+        signer = owner if signer_id == owner.user_id else peer
+        if not isinstance(signature, (bytes, bytearray)) or \
+                len(signature) != self.get_public_key(signer).size_in_bytes():
+            raise ValueError("The session key must be signed by the participant who created it")
         now = self.clock()
         return SessionKeyRecord(key_id=key_id, owner_id=owner.user_id, recipient_id=peer.user_id,
                                 encrypted_key=bytes(encrypted_key), owner_encrypted_key=bytes(owner_encrypted_key),
                                 algorithm=ALGORITHM, created_at=now, expires_at=now + self._check_lifetime(lifetime),
-                                status="active", replaces=replaces)
+                                status="active", replaces=replaces, signer_id=signer.user_id,
+                                signature=bytes(signature))
 
     def distribute_session_key(self, session: Session, key_id: str) -> kd.DistributionPackage:
         """The package the owner sends to the recipient: metadata + key wrapped with the recipient's public key."""
@@ -152,7 +160,8 @@ class KeyManager:
         self.storage.log(None, key_id, live.user_id, "distribute", f"to={record.recipient_id}")
         return kd.DistributionPackage(key_id=record.key_id, owner_id=record.owner_id,
                                       recipient_id=record.recipient_id, algorithm=record.algorithm,
-                                      expires_at=record.expires_at, encrypted_key=record.encrypted_key)
+                                      expires_at=record.expires_at, encrypted_key=record.encrypted_key,
+                                      signer_id=record.signer_id or "", signature=record.signature)
 
     def receive_session_key(self, session: Session, package: kd.DistributionPackage) -> bytes:
         """Bob (the logged-in recipient) unwraps a received package with his private key."""
@@ -160,11 +169,12 @@ class KeyManager:
         record = self._authorised_record(live, package.key_id)
         if record.recipient_id != live.user_id:
             self._deny(live, package.key_id, "receive")
-        if (package.owner_id, package.recipient_id, package.algorithm) != \
-                (record.owner_id, record.recipient_id, record.algorithm):
+        if (package.owner_id, package.recipient_id, package.algorithm, package.signer_id) != \
+                (record.owner_id, record.recipient_id, record.algorithm, record.signer_id):
             self._deny(live, package.key_id, "receive", "package metadata does not match record")
         self._require_status(record, purpose="encrypt")
         key = kd.receive_session_key(package.encrypted_key, live.private_key, self._context(record))
+        self._verify(record, key, package.signature)
         self.storage.log(None, record.key_id, live.user_id, "receive")
         return key
 
@@ -172,7 +182,9 @@ class KeyManager:
         """Unwrap a stored session key for its owner or recipient."""
         live = self.auth.require_authenticated(session)
         record, wrapped = self.get_wrapped_key(live, key_id, purpose)
-        return kd.receive_session_key(wrapped, live.private_key, self._context(record))
+        key = kd.receive_session_key(wrapped, live.private_key, self._context(record))
+        self._verify(record, key, record.signature)
+        return key
 
     def get_wrapped_key(self, session: Session, key_id: str,
                         purpose: str = "encrypt") -> tuple[SessionKeyRecord, bytes]:
@@ -214,16 +226,18 @@ class KeyManager:
         new_key = generate_session_key()
         enc_r, enc_o = kd.wrap_for_participants(new_key, new_id, owner.user_id, self.get_public_key(owner),
                                                 peer.user_id, self.get_public_key(peer))
-        return self.rotate_wrapped_key(live, key_id, new_id, enc_r, enc_o, lifetime), new_key
+        signature = self._sign(live, new_key, new_id, owner.user_id, peer.user_id)
+        return self.rotate_wrapped_key(live, key_id, new_id, enc_r, enc_o, signature, lifetime), new_key
 
     def rotate_wrapped_key(self, session: Session, key_id: str, new_key_id: str, encrypted_key: bytes,
-                           owner_encrypted_key: bytes, lifetime: Optional[timedelta] = None) -> SessionKeyRecord:
+                           owner_encrypted_key: bytes, signature: bytes,
+                           lifetime: Optional[timedelta] = None) -> SessionKeyRecord:
         """Replace ``key_id`` with an already-wrapped new key for the same two users."""
         live = self.auth.require_authenticated(session)
         old = self._authorised_record(live, key_id)
         self._check_rotatable(old)
         new = self._new_record(old.owner_id, new_key_id, old.recipient_id, encrypted_key, owner_encrypted_key,
-                               lifetime, replaces=old.key_id)
+                               lifetime, live.user_id, signature, replaces=old.key_id)
         with self.storage.db.transaction() as conn:
             current = self.storage.get_session_key(key_id, conn)  # re-read under the write lock
             self._check_rotatable(current)
@@ -263,6 +277,17 @@ class KeyManager:
         key = self.retrieve_session_key(session, key_id, purpose="decrypt")
         return aes_cipher.decrypt_message(key, message.ciphertext, message.nonce, message.tag,
                                           aad=_MESSAGE_AAD + key_id)
+
+    @staticmethod
+    def _sign(live: Session, key: bytes, key_id: str, owner_id: str, recipient_id: str) -> bytes:
+        context = kd.build_context(key_id, owner_id, recipient_id, ALGORITHM)
+        return kd.sign_session_key(key, context, live.user_id, live.private_key)
+
+    def _verify(self, record: SessionKeyRecord, key: bytes, signature: bytes) -> None:
+        if not record.signer_id or not record.involves(record.signer_id):
+            raise KeySignatureError()
+        signer_key = self.get_public_key(self.auth.get_user(user_id=record.signer_id))
+        kd.verify_session_key(key, self._context(record), record.signer_id, signer_key, signature)
 
     @staticmethod
     def _context(record: SessionKeyRecord) -> bytes:
