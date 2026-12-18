@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hashing import CHUNK_SIZE, compare_hashes, hash_file, hash_message, verify_hash
+from crypto_modules.hashing import CHUNK_SIZE, compare_hashes, hash_file, hash_message, verify_hash
 
 # FIPS 180-2 / NIST test vectors for SHA-256
 EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

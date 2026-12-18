@@ -17,14 +17,14 @@ from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import HKDF
 from Crypto.PublicKey.RSA import RsaKey
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from authentication import errors as auth_errors
 from authentication import password_manager as pm
 from database.database import from_iso, utc_now
-from encryption_worker import STOP, DecryptionWorker, EncryptionWorker
-from file_encryption import decrypt_file, encrypt_data
-from hashing import hash_message, verify_hash
+from crypto_modules.encryption_worker import STOP, DecryptionWorker, EncryptionWorker
+from crypto_modules.file_encryption import decrypt_file, encrypt_data
+from crypto_modules.hashing import hash_message, verify_hash
 from key_management import errors as kms_errors
 from key_management import key_distribution as kd
 from key_management.key_generator import ALGORITHM, generate_key_id, generate_session_key

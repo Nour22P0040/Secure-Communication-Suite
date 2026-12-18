@@ -6,11 +6,11 @@ from typing import Optional
 
 import customtkinter as ctk
 
-from app_context import AppContext
-from auth_window import AuthFrame
-from chat_window import ChatFrame
-from gui_common import BG, ERR_COLOR, SECONDARY_BTN, SURFACE, SURFACE_HOVER, TEXT, apply_theme, avatar, shield_logo
-from kms_window import KMSFrame
+from gui.app_context import AppContext
+from gui.auth_window import AuthFrame
+from gui.chat_window import ChatFrame
+from gui.gui_common import BG, ERR_COLOR, SECONDARY_BTN, SURFACE, SURFACE_HOVER, TEXT, apply_theme, avatar, shield_logo
+from gui.kms_window import KMSFrame
 
 APP_TITLE = "Secure Communication Suite"
 

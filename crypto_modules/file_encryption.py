@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import BinaryIO, Callable, Optional, Union
 
-from aes_cipher import (
+from crypto_modules.aes_cipher import (
     NONCE_SIZE,
     TAG_SIZE,
     DecryptionError,

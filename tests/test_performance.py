@@ -6,10 +6,10 @@ import time
 import unittest
 from pathlib import Path
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from authentication import password_manager as pm
-from file_encryption import decrypt_file, encrypt_file
+from crypto_modules.file_encryption import decrypt_file, encrypt_file
 
 FILE_SIZE = 100 * 1024 * 1024  # 100 MB, as in NFR-3
 

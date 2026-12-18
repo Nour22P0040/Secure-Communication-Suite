@@ -9,7 +9,7 @@ from pathlib import Path
 from Crypto.PublicKey.RSA import RsaKey
 
 import authentication
-import rsa_cipher
+from crypto_modules import rsa_cipher
 from authentication import (
     AccountLockedError,
     Argon2Params,

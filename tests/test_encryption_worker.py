@@ -1,8 +1,8 @@
 import queue
 import unittest
 
-from aes_cipher import EncryptedMessage, InvalidKeyError, decrypt_message, encrypt_message, generate_key
-from encryption_worker import STOP, DecryptionWorker, EncryptionWorker
+from crypto_modules.aes_cipher import EncryptedMessage, InvalidKeyError, decrypt_message, encrypt_message, generate_key
+from crypto_modules.encryption_worker import STOP, DecryptionWorker, EncryptionWorker
 
 
 def drain(q, timeout=5):

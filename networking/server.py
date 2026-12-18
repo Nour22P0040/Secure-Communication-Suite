@@ -18,8 +18,8 @@ from typing import Callable, Optional
 from Crypto.PublicKey.RSA import RsaKey
 from Crypto.Random import get_random_bytes
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from authentication import AuthManager, Session
 from authentication import errors as auth_errors
 from authentication.password_manager import ProtectedPrivateKey

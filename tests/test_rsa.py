@@ -4,7 +4,7 @@ from Crypto.Cipher import PKCS1_OAEP
 from Crypto.Hash import SHA256
 from Crypto.PublicKey import RSA
 
-from rsa_cipher import (
+from crypto_modules.rsa_cipher import (
     InvalidRSAKeyError,
     PrivateKeyLoadError,
     RSADecryptionError,

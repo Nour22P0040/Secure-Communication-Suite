@@ -10,7 +10,7 @@ import unittest
 
 import customtkinter as ctk
 
-from gui_common import apply_theme
+from gui.gui_common import apply_theme
 
 _root = None
 

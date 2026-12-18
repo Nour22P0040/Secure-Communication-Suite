@@ -7,7 +7,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Optional, Union
 
-from aes_cipher import (
+from crypto_modules.aes_cipher import (
     AESCipherError,
     EncryptedMessage,
     decrypt_message,

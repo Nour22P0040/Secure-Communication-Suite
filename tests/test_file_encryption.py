@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aes_cipher import TAG_SIZE, DecryptionError, generate_key
-from file_encryption import HEADER_SIZE, NotEncryptedFileError, decrypt_file, encrypt_data, encrypt_file
+from crypto_modules.aes_cipher import TAG_SIZE, DecryptionError, generate_key
+from crypto_modules.file_encryption import HEADER_SIZE, NotEncryptedFileError, decrypt_file, encrypt_data, encrypt_file
 
 
 class TestFileEncryption(unittest.TestCase):

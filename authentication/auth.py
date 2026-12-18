@@ -10,7 +10,7 @@ from typing import Optional
 
 from Crypto.PublicKey.RSA import RsaKey
 
-import rsa_cipher
+from crypto_modules import rsa_cipher
 from authentication import password_manager as pm
 from authentication.errors import (
     AccountLockedError,

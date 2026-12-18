@@ -8,10 +8,10 @@ from datetime import datetime
 
 from Crypto.PublicKey.RSA import RsaKey
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from database.database import from_iso, to_iso
-from hashing import hash_message
+from crypto_modules.hashing import hash_message
 from key_management.errors import KeySignatureError, KeyUnwrapError, UntrustedPublicKeyError
 from key_management.key_generator import ALGORITHM
 

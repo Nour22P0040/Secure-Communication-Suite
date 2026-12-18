@@ -14,13 +14,13 @@ from typing import Optional
 
 import customtkinter as ctk
 
-from app_context import AppContext
-from gui_common import (
+from gui.app_context import AppContext
+from gui.gui_common import (
     ACCENT, ACCENT_HOVER, BG, DANGER_BTN, ERR_COLOR, INFO_COLOR, LINE, LINK, MONO, MUTED, OK_COLOR,
     SECONDARY_BTN, SURFACE, SURFACE_HOVER, TEXT, avatar, bold_label, circle, fmt_size, on_click, short_time,
 )
-from aes_cipher import DecryptionError
-from file_encryption import NotEncryptedFileError
+from crypto_modules.aes_cipher import DecryptionError
+from crypto_modules.file_encryption import NotEncryptedFileError
 from key_management import KMSError
 from networking.client import ChatMessage
 

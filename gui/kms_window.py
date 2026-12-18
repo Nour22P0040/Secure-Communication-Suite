@@ -6,8 +6,8 @@ from typing import Optional
 
 import customtkinter as ctk
 
-from app_context import AppContext
-from gui_common import DANGER_BTN, ERR_COLOR, INFO_COLOR, MONO, OK_COLOR, SECONDARY_BTN, set_text
+from gui.app_context import AppContext
+from gui.gui_common import DANGER_BTN, ERR_COLOR, INFO_COLOR, MONO, OK_COLOR, SECONDARY_BTN, set_text
 
 NO_KEYS = "(no keys yet: a key is created with the first message of a chat)"
 ALLOWED = {"active": "encrypt and decrypt", "rotated": "decrypt earlier messages only",

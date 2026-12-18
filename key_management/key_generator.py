@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-import aes_cipher
+from crypto_modules import aes_cipher
 
 __all__ = ["ALGORITHM", "KEY_SIZE", "KEY_BITS", "generate_session_key", "generate_key_id"]
 

@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import chat_window
-import rsa_cipher
-from app_context import AppContext
+from gui import chat_window
+from crypto_modules import rsa_cipher
+from gui.app_context import AppContext
 from authentication import Argon2Params, AuthManager
 from database import Database
 from gui_root import clear_root, get_root

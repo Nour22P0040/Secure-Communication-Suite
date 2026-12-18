@@ -10,8 +10,8 @@ from Crypto.PublicKey.RSA import RsaKey
 
 import re
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from authentication.auth import AuthManager
 from authentication.errors import UserNotFoundError
 from authentication.session_manager import Session

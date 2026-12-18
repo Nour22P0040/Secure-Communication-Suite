@@ -6,8 +6,8 @@ import unittest
 
 from Crypto.Random import get_random_bytes
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from networking.secure_channel import (
     MAX_FRAME_SIZE,
     ChannelError,

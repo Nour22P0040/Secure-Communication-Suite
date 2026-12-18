@@ -7,8 +7,8 @@ from typing import Callable, Optional
 
 import customtkinter as ctk
 
-from app_context import AppContext
-from gui_common import (
+from gui.app_context import AppContext
+from gui.gui_common import (
     BG, ERR_COLOR, GOLD, INFO_COLOR, LINK, MONO, MUTED, SURFACE, SURFACE_HOVER, TEXT, shield_logo,
 )
 from networking.client import DEFAULT_PORT

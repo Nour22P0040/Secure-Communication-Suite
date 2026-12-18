@@ -6,8 +6,8 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from authentication import Argon2Params, AuthManager, NotAuthenticatedError, SessionManager, UserNotFoundError
 from database import Database, utc_now
 from key_management import (

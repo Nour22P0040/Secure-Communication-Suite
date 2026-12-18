@@ -7,8 +7,8 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
-import aes_cipher
-import rsa_cipher
+from crypto_modules import aes_cipher
+from crypto_modules import rsa_cipher
 from authentication import (
     AccountLockedError,
     Argon2Params,
@@ -19,7 +19,7 @@ from authentication import (
     ValidationError,
 )
 from database import Database, utc_now
-from hashing import hash_message
+from crypto_modules.hashing import hash_message
 from key_management import KeyAccessDeniedError, KeyExpiredError, KeyRevokedError, KeyRotatedError, UntrustedPublicKeyError
 from key_management.key_distribution import build_context, sign_session_key, wrap_for_participants
 from key_management.key_generator import ALGORITHM
