@@ -1,26 +1,14 @@
-"""Chunked AES-256-GCM file encryption (streams, never loads the whole file).
-
-Encrypted file format (version 1)::
-
-    MAGIC "SCSAES" (6) | version (1) | nonce (12) | ciphertext (n) | tag (16)
-
-* One fresh random nonce and one GCM stream per file.
-* The 19-byte header is authenticated as associated data, so changing the
-  magic, version or nonce is detected.
-* Output is written to a temporary file in the destination folder and moved
-  into place with ``os.replace`` only after success. When decrypting, that
-  means the output file appears only after the tag has been verified.
-  Tampered input never produces an output file.
-"""
+"""Chunked AES-256-GCM file encryption (streams, never loads the whole file)."""
 
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 from pathlib import Path
-from typing import Callable, Optional, Union
+from typing import BinaryIO, Callable, Optional, Union
 
-from aes_cipher import (
+from crypto_modules.aes_cipher import (
     NONCE_SIZE,
     TAG_SIZE,
     DecryptionError,
@@ -36,6 +24,7 @@ __all__ = [
     "DEFAULT_CHUNK_SIZE",
     "MAX_PLAINTEXT_SIZE",
     "encrypt_file",
+    "encrypt_data",
     "decrypt_file",
 ]
 
@@ -47,12 +36,7 @@ DEFAULT_CHUNK_SIZE = 64 * 1024
 MAX_PLAINTEXT_SIZE = 2**36 - 32
 
 class NotEncryptedFileError(DecryptionError):
-    """The input has no valid SCS header (wrong file chosen, or an unknown version).
-
-    This only checks the public header format, so reporting it separately
-    reveals nothing about the key. A wrong key or modified data still raises a
-    plain DecryptionError.
-    """
+    """The input has no valid SCS header (wrong file chosen, or an unknown version)."""
 
     def __init__(self, message: str = "Not an SCS-encrypted file (missing or unknown header)") -> None:
         super().__init__(message)
@@ -70,10 +54,7 @@ def _check_paths(src: Path, dst: Path) -> None:
 
 
 def _write_atomically(dst: Path, writer: Callable) -> None:
-    """Call ``writer(fileobj)`` on a temp file next to ``dst``, then rename it.
-
-    If anything fails, the temp file is deleted and ``dst`` is left unchanged.
-    """
+    """Call ``writer(fileobj)`` on a temp file next to ``dst``, then rename it."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".scs-", suffix=".tmp", dir=dst.parent)
     try:
@@ -107,7 +88,17 @@ def encrypt_file(
     total = src.stat().st_size
     if total > MAX_PLAINTEXT_SIZE:
         raise ValueError("File too large for a single AES-GCM stream (~64 GiB max)")
+    with open(src, "rb") as f:
+        _encrypt_stream(key, f, total, dst, chunk_size, progress)
 
+
+def encrypt_data(key: bytes, data: bytes, output_path: PathLike) -> None:
+    """Like :func:`encrypt_file` for content in memory: the plaintext never touches the disk."""
+    _encrypt_stream(validate_key(key), io.BytesIO(data), len(data), Path(output_path), DEFAULT_CHUNK_SIZE, None)
+
+
+def _encrypt_stream(key: bytes, source: BinaryIO, total: int, dst: Path, chunk_size: int,
+                    progress: Optional[ProgressCallback]) -> None:
     cipher = new_gcm_cipher(key)  # fresh random nonce for this file
     header = MAGIC + bytes([VERSION]) + cipher.nonce
     cipher.update(header)
@@ -115,12 +106,11 @@ def encrypt_file(
     def writer(out) -> None:
         out.write(header)
         done = 0
-        with open(src, "rb") as f:
-            while chunk := f.read(chunk_size):
-                out.write(cipher.encrypt(chunk))
-                done += len(chunk)
-                if progress:
-                    progress(done, total)
+        while chunk := source.read(chunk_size):
+            out.write(cipher.encrypt(chunk))
+            done += len(chunk)
+            if progress:
+                progress(done, total)
         out.write(cipher.digest())
         if progress and total == 0:
             progress(0, 0)
@@ -136,12 +126,7 @@ def decrypt_file(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     progress: Optional[ProgressCallback] = None,
 ) -> None:
-    """Decrypt and verify ``input_path`` into ``output_path``.
-
-    Raises DecryptionError if the file is not an SCS file, was modified or
-    truncated, or the key is wrong. In that case ``output_path`` is not created
-    and not changed.
-    """
+    """Decrypt and verify ``input_path`` into ``output_path``."""
     key = validate_key(key)
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")

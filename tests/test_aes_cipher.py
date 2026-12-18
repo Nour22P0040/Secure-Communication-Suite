@@ -2,7 +2,7 @@ import unittest
 
 from Crypto.Cipher import AES
 
-from aes_cipher import (
+from crypto_modules.aes_cipher import (
     KEY_SIZE,
     NONCE_SIZE,
     TAG_SIZE,

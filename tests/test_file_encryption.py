@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aes_cipher import TAG_SIZE, DecryptionError, generate_key
-from file_encryption import HEADER_SIZE, NotEncryptedFileError, decrypt_file, encrypt_file
+from crypto_modules.aes_cipher import TAG_SIZE, DecryptionError, generate_key
+from crypto_modules.file_encryption import HEADER_SIZE, NotEncryptedFileError, decrypt_file, encrypt_data, encrypt_file
 
 
 class TestFileEncryption(unittest.TestCase):
@@ -32,6 +32,12 @@ class TestFileEncryption(unittest.TestCase):
     def test_roundtrip_multi_chunk(self):
         self.assertEqual(self.roundtrip(chunk_size=1000), self.data)
         self.assert_no_temp_files()
+
+    def test_data_in_memory(self):
+        for data in (b"", self.data):
+            encrypt_data(self.key, data, self.enc)
+            decrypt_file(self.key, self.enc, self.out)
+            self.assertEqual(self.out.read_bytes(), data)
 
     def test_roundtrip_chunk_size_independent(self):
         encrypt_file(self.key, self.src, self.enc, chunk_size=777)
